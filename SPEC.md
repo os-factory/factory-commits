@@ -95,6 +95,7 @@ Schema: [`schemas/factory-run.predicate.schema.json`](schemas/factory-run.predic
 | `environment.trust` | MUST | `self-reported` (the agent that made the change could have altered the run or the statement, e.g. on a developer machine) or `independent` (the run and its signing key are out of that agent's reach). Producers MUST write `self-reported` unless both conditions hold. The field is written by the producer, so it is a claim, not evidence (§11.1) |
 | `environment.executor` | MAY | e.g. `local`, `github-actions` |
 | `telemetry.traceId`, `telemetry.spanId` | MAY | OTel ids of the run span ([telemetry profile](profiles/telemetry.md)) |
+| `change.base`, `change.patchId` | MAY | The base commit the change was made on and its change id, so the run can be carried across a rebase ([extensions/carried-proof.md](extensions/carried-proof.md#3-recording-the-change-id-in-factory-run)) |
 
 Unknown fields MUST be ignored by verifiers. Producers MAY add fields under `extensions.<reverse-dns or URL>`.
 
@@ -139,7 +140,7 @@ History is permanent and often public.
 
 ### 7.1 Ref and placement
 
-Proofs live in the notes ref **`refs/notes/factory`**. The note attached to a commit holds every envelope that applies to that commit. A note MUST be attached only to a commit whose tree equals the `gitTree` of each `factory-run` statement it contains. Merge statements written by a gate ([extensions/merge-gate.md](extensions/merge-gate.md)) are other predicate types: verifiers that don't implement that extension report them as `PREDICATE_UNKNOWN` and ignore them for L1 and L2.
+Proofs live in the notes ref **`refs/notes/factory`**. The note attached to a commit holds every envelope that applies to that commit. A note MUST be attached only to a commit whose tree equals the `gitTree` of each `factory-run` statement it contains. Merge statements written by a gate ([extensions/merge-gate.md](extensions/merge-gate.md)) and carried proofs ([extensions/carried-proof.md](extensions/carried-proof.md)) are other predicate types: verifiers that don't implement those extensions report them as `PREDICATE_UNKNOWN` and ignore them for L1 and L2.
 
 Producers SHOULD configure, once per clone:
 
@@ -234,6 +235,7 @@ Possible mitigations:
 - **Up-to-date branches.** Require the branch to be up to date before merging. The producer re-runs on the rebased tree, and a squash or rebase merge then lands that exact tree.
 - **Merge queue.** A queue builds the commit that will land, and a producer verifies it before it lands.
 - **Gate re-run.** The gate re-runs the required stages on the merged tree.
+- **Carried proof.** For a rebase that keeps the change identical (same change id), a producer records a carried proof instead of re-running ([extensions/carried-proof.md](extensions/carried-proof.md)). A verifier accepts it only when the repository opts in, and reports it as carried L1. It doesn't make the new combination tested: it records that the change is the one that passed.
 
 ### 11.3 Test quality
 

@@ -13,6 +13,8 @@ interface Validators {
   predicate: ValidateFunction;
   statement: ValidateFunction;
   note: ValidateFunction;
+  carriedPredicate: ValidateFunction;
+  carriedStatement: ValidateFunction;
 }
 
 let cached: Validators | undefined;
@@ -26,11 +28,16 @@ function validators(): Validators {
   const predicate = load("factory-run.predicate.schema.json");
   const statement = load("statement.schema.json");
   const note = load("note.schema.json");
+  const carriedPredicate = load("carried-run.predicate.schema.json");
+  const carriedStatement = load("carried-run.statement.schema.json");
   ajv.addSchema(predicate);
+  ajv.addSchema(carriedPredicate);
   cached = {
     predicate: ajv.compile(predicate),
     statement: ajv.compile(statement),
     note: ajv.compile(note),
+    carriedPredicate: ajv.getSchema(carriedPredicate["$id"] as string) as ValidateFunction,
+    carriedStatement: ajv.compile(carriedStatement),
   };
   return cached;
 }
@@ -61,4 +68,14 @@ export function validateStatement(data: unknown): SchemaResult {
 
 export function validateNote(data: unknown): SchemaResult {
   return result(validators().note, data);
+}
+
+/** extensions/carried-proof.md: the carried-run predicate schema. */
+export function validateCarriedPredicate(data: unknown): SchemaResult {
+  return result(validators().carriedPredicate, data);
+}
+
+/** extensions/carried-proof.md: a statement carrying a carried-run predicate. */
+export function validateCarriedStatement(data: unknown): SchemaResult {
+  return result(validators().carriedStatement, data);
 }

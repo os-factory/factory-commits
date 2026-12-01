@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://os-factory.dev/factory-commits/schemas/v0.1/carried-run.predicate.schema.json",
+  "title": "Factory Commits carried-run predicate v0.1 (extensions/carried-proof.md)",
+  "type": "object",
+  "required": ["original", "base", "patchId", "producer"],
+  "properties": {
+    "original": {
+      "type": "object",
+      "required": ["commit", "base", "attestation"],
+      "properties": {
+        "commit": { "$ref": "#/$defs/oid" },
+        "base": { "$ref": "#/$defs/oid" },
+        "attestation": {
+          "type": "object",
+          "required": ["predicateType", "digest", "envelope"],
+          "properties": {
+            "predicateType": { "type": "string" },
+            "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "envelope": {
+              "type": "object",
+              "required": ["payloadType", "payload", "signatures"],
+              "properties": {
+                "payloadType": { "type": "string", "minLength": 1 },
+                "payload": { "type": "string", "contentEncoding": "base64" },
+                "signatures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["sig"],
+                    "properties": {
+                      "keyid": { "type": "string" },
+                      "sig": { "type": "string", "minLength": 1 },
+                      "scheme": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "base": { "$ref": "#/$defs/oid" },
+    "patchId": { "$ref": "#/$defs/oid" },
+    "producer": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\s;]+$" },
+        "version": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "carriedOn": { "type": "string", "format": "date-time" },
+    "extensions": { "type": "object" }
+  },
+  "$defs": {
+    "oid": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }
+  }
+}

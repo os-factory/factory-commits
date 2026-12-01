@@ -5,7 +5,7 @@
 Needs `git`, `jq`, `base64`, `sha256sum` or `shasum`, and `ssh-keygen` (signatures only). No network.
 
 ```sh
-verifiers/sh/git-factory-verify -C <repo> verify [<rev>] [--json] [--allowed-signers <file>]
+verifiers/sh/git-factory-verify -C <repo> verify [<rev>] [--json] [--allowed-signers <file>] [--accept-carried]
 conformance/run.sh verifiers/sh/git-factory-verify
 ```
 
@@ -13,7 +13,7 @@ Output and exit codes follow the `verify` section of [CLI.md](../../packages/fac
 
 ## What it checks
 
-Trailer grammar (SPEC §3), note JSON and shape, statement digest over the decoded payload, payload type, predicate type, statement fields, tree and commit binding, verdict recomputation, `Factory-Attestation` trailers, and ssh signatures over the DSSE PAE with `ssh-keygen -Y verify -n factory-commits`.
+Trailer grammar (SPEC §3), note JSON and shape, statement digest over the decoded payload, payload type, predicate type, statement fields, tree and commit binding, verdict recomputation, `Factory-Attestation` trailers, and ssh signatures over the DSSE PAE with `ssh-keygen -Y verify -n factory-commits`. With `--accept-carried`, carried proofs ([extensions/carried-proof.md](../../extensions/carried-proof.md) §5), with the change id computed by `git patch-id --verbatim`.
 
 ## Gaps (by design)
 

@@ -1,0 +1,5 @@
+{
+  "original": { "level": "L1", "problems": [] },
+  "rebased": { "level": "L0", "problems": ["PREDICATE_UNKNOWN"] },
+  "rebased+accept": { "rev": "rebased", "args": ["--accept-carried"], "level": "L1", "problems": [], "carriedFrom": "original" }
+}

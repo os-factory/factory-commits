@@ -13,12 +13,13 @@ Requirements: POSIX `sh`, `git`, `jq`, `ssh-keygen`, `base64`, and `sha256sum` o
 The runner calls, for each revision listed in a case's `expected.json`:
 
 ```
-<verifier> -C <repo> verify <rev> --json [--allowed-signers <file>]
+<verifier> -C <repo> verify <rev> --json [--allowed-signers <file>] [--accept-carried]
 ```
 
 - `-C <repo>`: the repository to read (like `git -C`).
 - `<rev>`: any git revision (`HEAD`, a tag name).
 - `--allowed-signers <file>`: an ssh `allowed_signers` file, passed only when the case built one. Without it, the verifier must not check signatures.
+- `--accept-carried`: passed only for the revisions of the carried-proof cases that list it. A verifier that doesn't implement [extensions/carried-proof.md](../extensions/carried-proof.md) fails those revisions and passes everything else.
 - Exit status `0` or `1`. Status `2` or more counts as a failure.
 - Stdout: one JSON object in the conformance output format of [CLI.md](../packages/factory-proof/CLI.md#git-factory-verify):
 
@@ -26,7 +27,7 @@ The runner calls, for each revision listed in a case's `expected.json`:
 { "commits": [ { "commit": "<sha>", "level": "none|L0|L1|L2|L3", "problems": [ { "code": "TREE_MISMATCH", "message": "…" } ] } ] }
 ```
 
-The runner compares `level` and the **set** of problem `code`s of `commits[0]`. Messages, ordering and duplicate codes are not compared.
+The runner compares `level`, the **set** of problem `code`s and `carriedFrom` of `commits[0]`. Messages, ordering and duplicate codes are not compared.
 
 ## Rules the vectors pin down
 
@@ -42,7 +43,7 @@ Where SPEC v0.1 leaves a choice, the vectors expect:
 Each `test-vectors/cases/<case>/` has:
 
 - `build.sh <out-dir>`: builds `<out-dir>/repo` deterministically (fixed names, emails and dates, so commit ids are stable), and `<out-dir>/allowed_signers` when the case is about signatures (keys are generated at build time).
-- `expected.json`: `{ "<rev>": { "level": "…", "problems": ["CODE", …] } }`.
+- `expected.json`: `{ "<label>": { "level": "…", "problems": ["CODE", …] } }`. A label is the revision, unless the entry has `"rev"`. Optional `"args"` are extra verifier arguments (only `--accept-carried`). Optional `"carriedFrom"` is the revision the verifier must report as `carriedFrom` (`"*"` for any commit, when the original was pruned); without it, `carriedFrom` must be absent.
 
 Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.sh`](../test-vectors/lib.sh). They never call an implementation, so the vectors test implementations rather than mirror one.
 
@@ -65,6 +66,13 @@ Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.
 | `l2-signed` | HEAD | L2 |
 | `l2-tampered` | HEAD | L1, `SIGNATURE_INVALID` |
 | `signature-unverified` | HEAD | L1, `SIGNATURE_UNVERIFIED` |
+| `carried-rebase` | `original`, `rebased`, `rebased+accept` | L1 / L0, `PREDICATE_UNKNOWN` / L1 carried from `original` |
+| `carried-signed-original` | `original`, `rebased+accept` | L2 / L1 carried (a carried proof is capped at L1) |
+| `carried-chain` | `first+accept`, `flattened+accept`, `chained+accept` | L1 carried / L1 carried / L0, `CARRY_ORIGINAL_INVALID` |
+| `carried-patch-mismatch` | `rebased`, `rebased+accept` | L0, `PREDICATE_UNKNOWN` / L0, `CARRY_PATCH_MISMATCH` |
+| `carried-original-invalid` | `original`, `rebased+accept` | L0 / L0, `CARRY_ORIGINAL_INVALID` |
+| `carried-base-invalid` | `rebased+accept` | L0, `CARRY_BASE_INVALID` |
+| `carried-original-unavailable` | `gone+accept`, `recorded+accept` | L0, `CARRY_ORIGINAL_UNAVAILABLE` / L1 carried (the original recorded `change`) |
 
 ## Running the known implementations
 

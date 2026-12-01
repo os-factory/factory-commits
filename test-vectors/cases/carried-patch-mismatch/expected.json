@@ -1,0 +1,4 @@
+{
+  "rebased": { "level": "L0", "problems": ["PREDICATE_UNKNOWN"] },
+  "rebased+accept": { "rev": "rebased", "args": ["--accept-carried"], "level": "L0", "problems": ["CARRY_PATCH_MISMATCH"] }
+}

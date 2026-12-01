@@ -1,0 +1,4 @@
+{
+  "gone+accept": { "rev": "gone", "args": ["--accept-carried"], "level": "L0", "problems": ["CARRY_ORIGINAL_UNAVAILABLE"] },
+  "recorded+accept": { "rev": "recorded", "args": ["--accept-carried"], "level": "L1", "problems": [], "carriedFrom": "*" }
+}

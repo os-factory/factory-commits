@@ -68,12 +68,13 @@ export function attest(cwd: string, opts: AttestOptions): AttestResult {
 
 /**
  * Appends an existing attestation entry to the note on `rev` after checking its digest and,
- * for a factory-run statement, that its tree (and commit, if present) match.
+ * for a factory-run or carried-run statement, that its tree (and commit, if present) match and,
+ * for a carried-run, every check of extensions/carried-proof.md §5.
  */
 export function addToNote(cwd: string, rev: string, attestation: Attestation): { commit: string; added: boolean } {
   const commit = resolveCommit(cwd, rev);
   const tree = resolveTree(cwd, commit);
-  const check = checkAttestation(attestation, { commit, tree });
+  const check = checkAttestation(attestation, { commit, tree, cwd, acceptCarried: true });
   const fatal = check.problems.find((p) => p.code !== "PREDICATE_UNKNOWN");
   if (fatal) throw new FactoryError(`refusing to write the note on ${commit}: ${fatal.code} ${fatal.message}`);
   const added = appendToNote(cwd, commit, [attestation]);

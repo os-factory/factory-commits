@@ -1,0 +1,5 @@
+{
+  "first+accept": { "rev": "first", "args": ["--accept-carried"], "level": "L1", "problems": [], "carriedFrom": "original" },
+  "flattened+accept": { "rev": "flattened", "args": ["--accept-carried"], "level": "L1", "problems": [], "carriedFrom": "original" },
+  "chained+accept": { "rev": "chained", "args": ["--accept-carried"], "level": "L0", "problems": ["CARRY_ORIGINAL_INVALID"] }
+}
