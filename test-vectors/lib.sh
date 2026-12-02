@@ -104,3 +104,40 @@ fc_note() {
 
 # fc_raw_note <rev> <text>: writes arbitrary note content.
 fc_raw_note() { printf '%s\n' "$2" | git notes --ref=refs/notes/factory add -f -F - "$1"; }
+
+# --- extensions/carried-proof.md -------------------------------------------------------------
+FC_CARRIED_TYPE="https://os-factory.dev/factory-commits/carried-run/v0.1"
+
+# fc_change_id <base> <commit>: the change id (extensions/carried-proof.md §1).
+fc_change_id() {
+  git diff --no-color --no-ext-diff --no-textconv --no-renames --full-index --binary \
+    --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-relative "$1" "$2" \
+    | git patch-id --verbatim | cut -d' ' -f1
+}
+
+# fc_carried <commit> <original-commit> <original-base> <original-entry-json> <base> [patch-id]:
+# a carried-run statement for <commit>. The patch id defaults to the change id of <base>..<commit>.
+fc_carried() {
+  _pid=${6:-$(fc_change_id "$5" "$1")}
+  jq -cn --arg tree "$(fc_tree "$1")" --arg commit "$(fc_rev "$1")" --arg oc "$(fc_rev "$2")" \
+    --arg ob "$(fc_rev "$3")" --argjson entry "$4" --arg base "$(fc_rev "$5")" --arg pid "$_pid" \
+    --arg t "$FC_CARRIED_TYPE" '{
+    _type: "https://in-toto.io/Statement/v1",
+    subject: [{ name: "git+local", digest: { gitTree: $tree, gitCommit: $commit } }],
+    predicateType: $t,
+    predicate: {
+      original: { commit: $oc, base: $ob, attestation: $entry },
+      base: $base, patchId: $pid,
+      producer: { name: "test-vectors", version: "0.1" }, carriedOn: "2026-01-02T00:00:00Z"
+    }
+  }'
+}
+
+# fc_topic <branch> <file> <line> <replacement>: a topic branch off HEAD with one commit that
+# replaces line <line> of <file> (a seq 1..20 file), carrying a Work-Unit trailer.
+fc_topic() {
+  git checkout -q -b "$1"
+  sed "s/^$3\$/$4/" "$2" > "$2.tmp" && mv "$2.tmp" "$2"
+  git add "$2"
+  printf 'feat: %s\n\nWork-Unit: github:575\n' "$1" | git commit -q -F -
+}

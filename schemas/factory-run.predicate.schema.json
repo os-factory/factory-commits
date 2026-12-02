@@ -93,10 +93,19 @@
         "spanId": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
       }
     },
+    "change": {
+      "type": "object",
+      "required": ["base", "patchId"],
+      "properties": {
+        "base": { "$ref": "#/$defs/oid" },
+        "patchId": { "$ref": "#/$defs/oid" }
+      }
+    },
     "extensions": { "type": "object" }
   },
   "$defs": {
     "token": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\s;]+$" },
+    "oid": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
     "digestSet": {
       "type": "object",
       "minProperties": 1,

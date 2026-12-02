@@ -1,6 +1,8 @@
 export const SPEC_VERSION = "v0.1";
 export const STATEMENT_TYPE = "https://in-toto.io/Statement/v1";
 export const FACTORY_RUN_PREDICATE_TYPE = "https://os-factory.dev/factory-commits/factory-run/v0.1";
+/** extensions/carried-proof.md: a factory-run proof carried across a patch-identical rebase. */
+export const CARRIED_RUN_PREDICATE_TYPE = "https://os-factory.dev/factory-commits/carried-run/v0.1";
 export const NOTE_TYPE = "https://os-factory.dev/factory-commits/note/v0.1";
 export const PAYLOAD_TYPE = "application/vnd.in-toto+json";
 export const NOTES_REF = "refs/notes/factory";
@@ -26,6 +28,10 @@ export const PROBLEM_CODES = [
   "SIGNATURE_INVALID",
   "SIGNATURE_UNVERIFIED",
   "TRAILER_ATTESTATION_NOT_FOUND",
+  "CARRY_ORIGINAL_INVALID",
+  "CARRY_BASE_INVALID",
+  "CARRY_PATCH_MISMATCH",
+  "CARRY_ORIGINAL_UNAVAILABLE",
 ] as const;
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
 

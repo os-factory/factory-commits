@@ -3,7 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { addToNote, attest } from "./attest.js";
-import { type Level, LEVELS, SPEC_VERSION } from "./constants.js";
+import { carry, packageVersion } from "./carry.js";
+import { CARRIED_RUN_PREDICATE_TYPE, type Level, LEVELS, SPEC_VERSION } from "./constants.js";
 import { decodeBase64, statementDigest } from "./dsse.js";
 import { FactoryError } from "./exec.js";
 import { type Attestation, readNoteRaw } from "./note.js";
@@ -19,17 +20,13 @@ commands:
              [--sign-key <path> --signer <principal>] [--write-note <rev>] [--out <file>] [--json]
   note add   <rev> --attestation <file|-> [--json]
   show       [<rev>] [--json]
-  verify     [<rev> | <A..B>] [--allowed-signers <file>] [--min-level L0|L1|L2|L3] [--json]
+  verify     [<rev> | <A..B>] [--allowed-signers <file>] [--min-level L0|L1|L2|L3] [--accept-carried] [--json]
+  carry      <original> <rebased> --base <rev> [--old-base <rev>] [--repo-url <url>] [--no-note] [--out <file>] [--json]
   trailers   <message-file> [--work-unit <[source:]id>]... [--run <id>[;trace=<hex>]] [--policy <id[@v]>]
              [--agent <name[/v][;model=m]>] [--attestation <sha256:...>]
   setup      [--remote origin] [--undo] [--json]
   digest     <envelope-or-attestation-file|->
   --version`;
-
-function version(): string {
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-  return pkg.version;
-}
 
 function readInput(cwd: string, path: string): string {
   try {
@@ -132,6 +129,7 @@ interface ShownAttestation {
   predicateType: string;
   runId?: string;
   verdict?: string;
+  carriedFrom?: string;
   signatures: number;
 }
 
@@ -150,6 +148,8 @@ function describeAttestation(a: unknown): ShownAttestation | null {
     const run = pred && isRecord(pred["run"]) ? pred["run"] : undefined;
     if (run && typeof run["id"] === "string") out.runId = run["id"];
     if (pred && typeof pred["verdict"] === "string") out.verdict = pred["verdict"];
+    const original = pred && out.predicateType === CARRIED_RUN_PREDICATE_TYPE && isRecord(pred["original"]) ? pred["original"] : undefined;
+    if (original && typeof original["commit"] === "string") out.carriedFrom = original["commit"];
   } catch {
     // Shown as-is; verify reports the problem.
   }
@@ -184,6 +184,7 @@ function cmdShow(cwd: string, args: string[]): number {
       `  predicate  ${d.predicateType}`,
       ...(d.runId ? [`  run        ${d.runId}`] : []),
       ...(d.verdict ? [`  verdict    ${d.verdict}`] : []),
+      ...(d.carriedFrom ? [`  carried    from ${d.carriedFrom}`] : []),
       `  signatures ${d.signatures}`,
     );
   }
@@ -203,6 +204,7 @@ function cmdVerify(cwd: string, args: string[]): number {
   const { values, positionals } = parse(args, {
     "allowed-signers": { type: "string" },
     "min-level": { type: "string" },
+    "accept-carried": { type: "boolean" },
     json: { type: "boolean" },
   });
   if (positionals.length > 1) throw new FactoryError("usage: git factory verify [<rev> | <A..B>] [options]");
@@ -214,13 +216,51 @@ function cmdVerify(cwd: string, args: string[]): number {
   const isRange = target.includes("..");
   const minLevel = parseLevel(str(values["min-level"])) ?? (isRange ? "none" : "L1");
   const commits = isRange ? revList(cwd, target) : [resolveCommit(cwd, target)];
-  const results: CommitResult[] = commits.map((c) => verifyCommit(cwd, c, { allowedSigners }));
+  const acceptCarried = values["accept-carried"] === true;
+  const results: CommitResult[] = commits.map((c) => verifyCommit(cwd, c, { allowedSigners, acceptCarried }));
   const failing = results.some((r) => isFailing(r, minLevel));
   const human = results
-    .map((r) => [`${r.commit.slice(0, 12)} ${r.level}`, ...r.problems.map((p) => `  ${p.code}: ${p.message}`)].join("\n"))
+    .map((r) => [
+      `${r.commit.slice(0, 12)} ${r.level}${r.carriedFrom ? ` (carried from ${r.carriedFrom.slice(0, 12)})` : ""}`,
+      ...r.problems.map((p) => `  ${p.code}: ${p.message}`)].join("\n"))
     .join("\n");
   print(values.json === true, { commits: results }, human || "no commits");
   return failing ? 1 : 0;
+}
+
+function cmdCarry(cwd: string, args: string[]): number {
+  const { values, positionals } = parse(args, {
+    base: { type: "string" },
+    "old-base": { type: "string" },
+    "repo-url": { type: "string" },
+    "no-note": { type: "boolean" },
+    out: { type: "string" },
+    json: { type: "boolean" },
+  });
+  const [from, to] = positionals;
+  const base = str(values.base);
+  if (!from || !to || positionals.length > 2 || !base) {
+    throw new FactoryError("usage: git factory carry <original> <rebased> --base <rev> [--old-base <rev>] [options]");
+  }
+  assertRepo(cwd);
+  const result = carry(cwd, {
+    from,
+    to,
+    base,
+    oldBase: str(values["old-base"]),
+    repoUrl: str(values["repo-url"]),
+    writeNote: values["no-note"] !== true,
+  });
+  const out = str(values.out);
+  if (out) writeFileSync(resolve(cwd, out), `${JSON.stringify(result.attestation, null, 2)}\n`);
+  const human = [
+    result.digest,
+    `carried ${result.original.slice(0, 12)} (${result.originalDigest.slice(0, 19)}) onto ${result.commit.slice(0, 12)}`,
+    `change  ${result.patchId}`,
+  ];
+  if (result.noteWritten) human.push(`note written on ${result.noteWritten}`);
+  print(values.json === true, result, human.join("\n"));
+  return 0;
 }
 
 function cmdTrailers(cwd: string, args: string[]): number {
@@ -297,7 +337,7 @@ export function main(argv: string[]): number {
   switch (cmd) {
     case "--version":
     case "version":
-      process.stdout.write(`factory-proof ${version()} (factory-commits ${SPEC_VERSION})\n`);
+      process.stdout.write(`factory-proof ${packageVersion()} (factory-commits ${SPEC_VERSION})\n`);
       return 0;
     case undefined:
     case "-h":
@@ -315,6 +355,8 @@ export function main(argv: string[]): number {
       return cmdVerify(cwd, rest);
     case "trailers":
       return cmdTrailers(cwd, rest);
+    case "carry":
+      return cmdCarry(cwd, rest);
     case "setup":
       return cmdSetup(cwd, rest);
     case "digest":

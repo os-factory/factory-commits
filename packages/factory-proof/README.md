@@ -36,6 +36,8 @@ git factory attest --predicate run.json --write-note HEAD        # record a fact
 git factory attest --predicate run.json --sign-key ~/.ssh/id_ed25519 --signer dev@example.org --write-note HEAD   # L2
 git factory verify --allowed-signers .factory/allowed_signers --json
 git factory verify origin/main~20..origin/main     # audit a range
+git factory carry <old-sha> HEAD --base origin/main   # after a conflict-free rebase: carried proof
+git factory verify HEAD --accept-carried           # accept carried proofs (carried L1)
 ```
 
 `run.json` is a `factory-run` predicate (see [`schemas/examples/`](../../schemas/examples/factory-run.statement.json)). Before a commit exists, use `--tree "$(git write-tree)" --out att.json`, then `git factory note add HEAD --attestation att.json` after committing.
@@ -46,7 +48,7 @@ git factory verify origin/main~20..origin/main     # audit a range
 import { verifyCommit, attest, statementDigest, pae } from "@osfactory/factory-proof";
 ```
 
-Modules: `trailers` (SPEC §3 grammar, `git interpret-trailers`), `statement` (builder, verdict rule), `dsse` (PAE, envelope, statement digest), `note` (read, merge, de-duplicate, write), `ssh` (`ssh-keygen -Y sign|verify -n factory-commits`), `verify` (SPEC §9 and problem codes), `setup`.
+Modules: `trailers` (SPEC §3 grammar, `git interpret-trailers`), `statement` (builder, verdict rule), `dsse` (PAE, envelope, statement digest), `note` (read, merge, de-duplicate, write), `ssh` (`ssh-keygen -Y sign|verify -n factory-commits`), `verify` (SPEC §9 and problem codes), `carried` (change id and carried-proof checks), `carry` (carried-proof writer), `setup`.
 
 ## Implementation choices
 
@@ -58,6 +60,7 @@ Where SPEC v0.1 leaves room, this implementation does the following. Other imple
 - **Same digest, new signatures.** Appending an attestation whose digest is already in the note adds its new signatures to the existing entry instead of dropping them.
 - **Subject name.** Credentials are stripped; `user@host:path` becomes `ssh://host/path`; a remote that is a local path becomes `git+local` (SPEC §6 forbids local paths).
 - **L3** (merge gate) is not implemented in v0.1; merge statements are reported as `PREDICATE_UNKNOWN`.
+- **Carried proofs** ([extensions/carried-proof.md](../../extensions/carried-proof.md)) are checked only with `--accept-carried`, are capped at L1, and are reported with `carriedFrom`.
 
 ## Development
 

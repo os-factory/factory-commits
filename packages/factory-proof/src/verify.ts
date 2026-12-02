@@ -1,29 +1,38 @@
 import {
+  CARRIED_RUN_PREDICATE_TYPE,
   FACTORY_RUN_PREDICATE_TYPE,
   INFORMATIONAL_CODES,
   type Level,
   levelRank,
-  PAYLOAD_TYPE,
   type Problem,
   type ProblemCode,
 } from "./constants.js";
-import { decodeBase64, type Envelope, pae, statementDigest } from "./dsse.js";
+import { checkCarriedStatement, type CarriedStatement } from "./carried.js";
+import { pae } from "./dsse.js";
+import { checkFactoryRunStatement, decodeEntry } from "./entry.js";
 import { type Attestation, readNoteRaw } from "./note.js";
 import { resolveTree } from "./repo.js";
-import { validateNote, validateStatement } from "./schema.js";
+import { validateNote } from "./schema.js";
 import { sshVerify } from "./ssh.js";
-import { recomputeVerdict, type Statement, type Verdict } from "./statement.js";
+import type { Verdict } from "./statement.js";
 import { factoryTrailerName, isValidTrailer, readCommitTrailers, type Trailer } from "./trailers.js";
 
 export interface CommitResult {
   commit: string;
   level: Level;
   problems: Problem[];
+  /**
+   * extensions/carried-proof.md: present only when the level comes from a carried proof (accepted
+   * with `acceptCarried`): the commit the original factory-run proof was attached to.
+   */
+  carriedFrom?: string;
 }
 
 export interface VerifyOptions {
   /** ssh allowed_signers file. Without it signatures are not checked and L2 is never reached. */
   allowedSigners?: string;
+  /** Accept carried-run statements (extensions/carried-proof.md) as carried L1. Off by default. */
+  acceptCarried?: boolean;
 }
 
 export interface AttestationCheck {
@@ -34,18 +43,25 @@ export interface AttestationCheck {
   valid: boolean;
   verdict?: Verdict;
   payload?: Buffer;
+  /** For a valid carried-run statement: the decoded statement. Never counts as a run on this tree. */
+  carried?: CarriedStatement;
+}
+
+export interface CheckContext {
+  commit: string;
+  tree: string;
+  /** Repository to read; needed to check carried-run statements. */
+  cwd?: string;
+  /** Check carried-run statements (extensions/carried-proof.md §5) instead of reporting PREDICATE_UNKNOWN. */
+  acceptCarried?: boolean;
 }
 
 function short(digest: string): string {
   return digest.startsWith("sha256:") ? digest.slice(0, 19) : digest;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
 /** SPEC §9 step 3 for one note entry, stopping at the first failing check. */
-export function checkAttestation(entry: Attestation, ctx: { commit: string; tree: string }): AttestationCheck {
+export function checkAttestation(entry: Attestation, ctx: CheckContext): AttestationCheck {
   const id = short(entry.digest);
   const fail = (code: ProblemCode, message: string, payload?: Buffer): AttestationCheck => ({
     digest: entry.digest,
@@ -53,42 +69,20 @@ export function checkAttestation(entry: Attestation, ctx: { commit: string; tree
     valid: false,
     payload,
   });
-  const env: Envelope = entry.envelope;
-  const payload = decodeBase64(env.payload);
-  if (!payload) return fail("STATEMENT_INVALID", "payload is not valid base64");
-  const actual = statementDigest(payload);
-  if (actual !== entry.digest) return fail("DIGEST_MISMATCH", `payload digest is ${actual}`, payload);
-  if (env.payloadType !== PAYLOAD_TYPE) {
-    return fail("STATEMENT_INVALID", `payloadType is ${JSON.stringify(env.payloadType)}`, payload);
+  const decoded = decodeEntry(entry);
+  if (!decoded.ok) return fail(decoded.code, decoded.message, decoded.payload);
+  const { statement, payload } = decoded;
+  if (statement.predicateType === CARRIED_RUN_PREDICATE_TYPE && ctx.acceptCarried && ctx.cwd !== undefined) {
+    const carried = checkCarriedStatement(ctx.cwd, statement, ctx);
+    if (!carried.ok) return fail(carried.code, carried.message, payload);
+    return { digest: entry.digest, problems: [], valid: true, verdict: "pass", payload, carried: carried.statement };
   }
-  let statement: unknown;
-  try {
-    statement = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
-  } catch {
-    return fail("STATEMENT_INVALID", "payload is not UTF-8 JSON", payload);
+  if (statement.predicateType !== FACTORY_RUN_PREDICATE_TYPE) {
+    return fail("PREDICATE_UNKNOWN", `predicate type ${statement.predicateType} is not recognized`, payload);
   }
-  if (!isRecord(statement) || typeof statement["predicateType"] !== "string") {
-    return fail("STATEMENT_INVALID", "payload is not a statement", payload);
-  }
-  if (statement["predicateType"] !== FACTORY_RUN_PREDICATE_TYPE) {
-    return fail("PREDICATE_UNKNOWN", `predicate type ${statement["predicateType"]} is not recognized`, payload);
-  }
-  const schema = validateStatement(statement);
-  if (!schema.valid) return fail("STATEMENT_INVALID", `statement schema: ${schema.error}`, payload);
-  const s = statement as unknown as Statement;
-  const subject = s.subject[0];
-  if (subject.digest.gitTree !== ctx.tree) {
-    return fail("TREE_MISMATCH", `statement tree ${subject.digest.gitTree} is not the commit tree ${ctx.tree}`, payload);
-  }
-  if (subject.digest.gitCommit !== undefined && subject.digest.gitCommit !== ctx.commit) {
-    return fail("COMMIT_MISMATCH", `statement commit ${subject.digest.gitCommit} is not ${ctx.commit}`, payload);
-  }
-  const recorded = s.predicate["verdict"];
-  const recomputed = recomputeVerdict(s.predicate);
-  if (recorded !== recomputed) {
-    return fail("VERDICT_MISMATCH", `recorded verdict ${String(recorded)}, recomputed ${recomputed}`, payload);
-  }
-  return { digest: entry.digest, problems: [], valid: true, verdict: recomputed, payload };
+  const check = checkFactoryRunStatement(statement, ctx);
+  if (!check.ok) return fail(check.code, check.message, payload);
+  return { digest: entry.digest, problems: [], valid: true, verdict: check.verdict, payload };
 }
 
 /** SPEC §9 step 1: trailer problems and whether the commit reaches L0. */
@@ -120,6 +114,7 @@ export function verifyCommit(cwd: string, commit: string, opts: VerifyOptions = 
   const problems: Problem[] = [...trailers.problems];
   let level: Level = trailers.linked ? "L0" : "none";
   const noteDigests = new Set<string>();
+  let carriedFrom: string | undefined;
 
   const raw = readNoteRaw(cwd, commit);
   if (raw !== null) {
@@ -141,9 +136,14 @@ export function verifyCommit(cwd: string, commit: string, opts: VerifyOptions = 
       let signed = false;
       for (const entry of attestations) {
         noteDigests.add(entry.digest);
-        const check = checkAttestation(entry, { commit, tree });
+        const check = checkAttestation(entry, { commit, tree, cwd, acceptCarried: opts.acceptCarried });
         problems.push(...check.problems);
         if (!check.valid || !check.payload) continue;
+        // A carried proof is capped at L1: its signatures are not checked (carried-proof.md §5).
+        if (check.carried) {
+          carriedFrom ??= check.carried.predicate.original.commit;
+          continue;
+        }
         const passing = check.verdict === "pass";
         if (passing) recorded = true;
         if (!opts.allowedSigners) continue;
@@ -164,6 +164,8 @@ export function verifyCommit(cwd: string, commit: string, opts: VerifyOptions = 
         }
       }
       if (recorded) level = signed ? "L2" : "L1";
+      else if (carriedFrom !== undefined) level = "L1";
+      if (recorded) carriedFrom = undefined;
     }
   }
 
@@ -172,7 +174,7 @@ export function verifyCommit(cwd: string, commit: string, opts: VerifyOptions = 
       problems.push({ code: "TRAILER_ATTESTATION_NOT_FOUND", message: `Factory-Attestation ${short(d)} is not in the note` });
     }
   }
-  return { commit, level, problems };
+  return carriedFrom === undefined ? { commit, level, problems } : { commit, level, problems, carriedFrom };
 }
 
 /** True when a result fails verification: below the minimum level or with a non-informational problem. */

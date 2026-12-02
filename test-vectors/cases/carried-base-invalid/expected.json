@@ -1,0 +1,3 @@
+{
+  "rebased+accept": { "rev": "rebased", "args": ["--accept-carried"], "level": "L0", "problems": ["CARRY_BASE_INVALID"] }
+}

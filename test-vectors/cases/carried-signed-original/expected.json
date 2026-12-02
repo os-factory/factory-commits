@@ -1,0 +1,4 @@
+{
+  "original": { "level": "L2", "problems": [] },
+  "rebased+accept": { "rev": "rebased", "args": ["--accept-carried"], "level": "L1", "problems": [], "carriedFrom": "original" }
+}

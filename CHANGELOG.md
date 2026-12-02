@@ -9,3 +9,4 @@
 - Process: RFC pull requests stay open at least 24 hours (was 7 days). New compatibility rules in RFCS.md.
 - Design rule 3 and §8: a signature proves integrity and accountability, not that the stages ran.
 - New §11 Limitations: self-reported proofs, untested merged trees, test quality, each with optional mitigations.
+- Carried-proof extension ([extensions/carried-proof.md](extensions/carried-proof.md)): a `carried-run` predicate records that a rebased tree holds the same change (same `git patch-id --verbatim`) as a tree that passed. Verifiers accept it only when asked to (`--accept-carried`) and report it as L1 with `carriedFrom`, never L2. New optional `factory-run` field `change: { base, patchId }`. New problem codes `CARRY_ORIGINAL_INVALID`, `CARRY_BASE_INVALID`, `CARRY_PATCH_MISMATCH`, `CARRY_ORIGINAL_UNAVAILABLE`. Additive: existing statements and verifiers are unaffected.

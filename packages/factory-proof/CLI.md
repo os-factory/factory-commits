@@ -32,7 +32,7 @@ git factory attest --predicate <file|-> [--tree <tree-sha> | --rev <rev>] [--com
 git factory note add <rev> --attestation <file|->    [--json]
 ```
 
-Appends an existing attestation entry (as written by `attest --out`) to the note on `<rev>`. It checks the digest and the tree match first. `--json` output: `{ "commit": "…", "added": true|false }` (false when already present).
+Appends an existing attestation entry (as written by `attest --out` or `carry --out`) to the note on `<rev>`. It checks the digest and the tree match first, and every check of the carried-proof extension for a `carried-run` entry. `--json` output: `{ "commit": "…", "added": true|false }` (false when already present).
 
 ## `git factory show`
 
@@ -45,7 +45,7 @@ Prints the note on `<rev>` (default `HEAD`): trailers, attestations with digest,
 ## `git factory verify`
 
 ```
-git factory verify [<rev> | <rev-range>] [--allowed-signers <file>] [--min-level L0|L1|L2|L3] [--json]
+git factory verify [<rev> | <rev-range>] [--allowed-signers <file>] [--min-level L0|L1|L2|L3] [--accept-carried] [--json]
 ```
 
 Runs the verification procedure (SPEC §9) on one commit (default `HEAD`) or each commit of a range (`A..B`). `--json` output is the **conformance output format**:
@@ -55,6 +55,14 @@ Runs the verification procedure (SPEC §9) on one commit (default `HEAD`) or eac
 ```
 
 Exits `1` when any commit is below `--min-level` (default `L1` for a single rev, `none` for a range) or has problems. Exits `0` otherwise.
+
+`--accept-carried` checks carried proofs ([extensions/carried-proof.md](../../extensions/carried-proof.md) §5). It is off by default: without it a `carried-run` statement is `PREDICATE_UNKNOWN`. A commit whose level comes from a carried proof is reported as `L1` with `carriedFrom`, the commit the original proof was on. The field is absent otherwise, and absent when a `factory-run` statement on the commit's own tree also passes:
+
+```json
+{ "commits": [ { "commit": "<sha>", "level": "L1", "problems": [], "carriedFrom": "<original commit sha>" } ] }
+```
+
+The human output marks it too: `<sha> L1 (carried from <sha>)`.
 
 ### Problem codes (stable)
 
@@ -72,8 +80,27 @@ Exits `1` when any commit is below `--min-level` (default `L1` for a single rev,
 | `SIGNATURE_INVALID` | A signature fails verification against the allowed signers |
 | `SIGNATURE_UNVERIFIED` | A signature whose scheme can't be checked (reported, not fatal on its own) |
 | `TRAILER_ATTESTATION_NOT_FOUND` | A `Factory-Attestation` trailer's digest isn't in the note |
+| `CARRY_ORIGINAL_INVALID` | `--accept-carried`: the embedded original isn't a valid passing `factory-run` statement, or doesn't match the original commit |
+| `CARRY_BASE_INVALID` | `--accept-carried`: a recorded base isn't an ancestor of its commit |
+| `CARRY_PATCH_MISMATCH` | `--accept-carried`: a change id differs from the recorded `patchId` |
+| `CARRY_ORIGINAL_UNAVAILABLE` | `--accept-carried`: the original commit or base is missing and the original records no `change` |
 
 `PREDICATE_UNKNOWN` and `SIGNATURE_UNVERIFIED` are informational: they don't make verify exit `1` on their own.
+
+## `git factory carry`
+
+```
+git factory carry <original> <rebased> --base <rev> [--old-base <rev>] [--repo-url <url>]
+                  [--no-note] [--out <file>] [--json]
+```
+
+Writes a carried proof ([extensions/carried-proof.md](../../extensions/carried-proof.md)) for `<rebased>`, a rebase of `<original>` that kept the change identical.
+
+- The base of `<rebased>` is `git merge-base <rebased> <base>`. The base of `<original>` is `git merge-base <original> <old-base>`; `--old-base` defaults to `--base`. Pass the branch the change targets, for example `--base origin/main`. For a stacked pull request, pass the branch below it: `--base <lower branch> --old-base <lower branch's old head>`.
+- It refuses (exit 2) when `<original>` has no passing `factory-run` proof, when the change id of the two commits differs (a conflict resolution, or a base that changed the change's context lines), or when there is no change.
+- When `<original>` only has a carried proof, its root `factory-run` is carried instead, so a chain is always one hop.
+- It appends the entry to the note on `<rebased>`, unless `--no-note`. `--out` also writes the entry to a file.
+- `--json` output: `{ "digest", "commit", "tree", "from", "original", "originalDigest", "base", "oldBase", "patchId", "attestation", "noteWritten": "<sha>" | null }`. `from` is `<original>`; `original` is the root commit whose `factory-run` is embedded.
 
 ## `git factory trailers`
 
