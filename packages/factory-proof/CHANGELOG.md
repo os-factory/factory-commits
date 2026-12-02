@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0](https://github.com/os-factory/factory-commits/compare/factory-proof-v0.2.0...factory-proof-v0.3.0) (2026-12-02)
+
+### Features
+
+* carried proofs across patch-identical rebases ([#17](https://github.com/os-factory/factory-commits/issues/17)) ([a355dcd](https://github.com/os-factory/factory-commits/commit/a355dcdf50ec1717ef6f0c95f5bb5309504454f0)), closes [os-factory/har#575](https://github.com/os-factory/har/issues/575)
+
 ## [0.2.0](https://github.com/os-factory/factory-commits/compare/factory-proof-v0.1.0...factory-proof-v0.2.0) (2026-11-23)
 
 ### ⚠ BREAKING CHANGES
