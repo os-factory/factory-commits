@@ -145,9 +145,11 @@ Proofs live in the notes ref **`refs/notes/factory`**. The note attached to a co
 Producers SHOULD configure, once per clone:
 
 ```sh
-git config --add remote.origin.fetch '+refs/notes/factory:refs/notes/factory'
+git config --add remote.origin.fetch '+refs/notes/factory:refs/notes/remotes/origin/factory'
 git config notes.rewriteRef refs/notes/factory   # keep notes across rebase / amend
 ```
+
+A fetch SHOULD NOT write the remote's notes straight into the local `refs/notes/factory`: a forced refspec such as `+refs/notes/factory:refs/notes/factory` replaces local notes that were not pushed yet. Fetch them into a tracking ref, as above, and merge it into `refs/notes/factory`. Where both sides hold a different note for the same commit, the merged note is the two documents combined under the rules of §7.2 (attestations de-duplicated by `digest`, signatures added, none dropped); a line-based merge such as `git notes merge -s cat_sort_uniq` does not produce valid JSON. Verifiers read `refs/notes/factory` only (§9), so a reader merges fetched notes before verifying. `git factory sync` does the fetch, the merge and the push.
 
 ### 7.2 Note document
 

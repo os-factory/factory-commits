@@ -7,7 +7,7 @@ General rules:
 - Runs in the current repository (`-C <path>` changes it, like git).
 - `--json` prints one JSON object on stdout. Human output otherwise. Diagnostics go to stderr.
 - Exit codes: `0` success / verified, `1` verification failed (level below `--min-level`, or problems found), `2` usage or environment error (not a repo, bad input, missing tool).
-- Never prints secrets or key material. Never makes network calls.
+- Never prints secrets or key material. Never makes network calls, except `git factory sync`, which fetches from and pushes to the remote it is given.
 
 ## `git factory attest`
 
@@ -117,7 +117,33 @@ Adds trailers in place using `git interpret-trailers`. It validates each value a
 git factory setup [--remote origin] [--undo] [--json]
 ```
 
-Idempotently adds `+refs/notes/factory:refs/notes/factory` to the remote's fetch refspecs and sets `notes.rewriteRef refs/notes/factory`. `--undo` removes both. `--json` output: `{ "remote", "fetchRefspec": true|false|null, "rewriteRef": bool, "changed": bool }` (`fetchRefspec` is `null` when the remote doesn't exist).
+Idempotently adds `+refs/notes/factory:refs/notes/remotes/<remote>/factory` to the remote's fetch refspecs and sets `notes.rewriteRef refs/notes/factory`. A fetch then brings the remote's notes into that tracking ref and never touches the local `refs/notes/factory`, so notes you have not pushed yet are never overwritten. `git factory sync` merges the tracking ref into `refs/notes/factory`.
+
+Earlier versions configured `+refs/notes/factory:refs/notes/factory`, which made every fetch from the remote replace the local notes with the remote's. Running `setup` again removes any fetch refspec whose destination is `refs/notes/factory` (forced or not), adds the tracking one, and says so.
+
+`--undo` removes the tracking refspec, any refspec into `refs/notes/factory` and `notes.rewriteRef`. `--json` output: `{ "remote", "fetchRefspec": true|false|null, "rewriteRef": bool, "migrated": bool, "changed": bool }` (`fetchRefspec` is `null` when the remote doesn't exist; `migrated` is `true` when a refspec into `refs/notes/factory` was removed).
+
+## `git factory sync`
+
+```
+git factory sync [<remote>] [--no-push] [--json]
+```
+
+The notes round trip, so you never hand-write notes plumbing (`<remote>` defaults to `origin`):
+
+1. fetches the remote's `refs/notes/factory` into `refs/notes/remotes/<remote>/factory` (a fetch that ignores configured refspecs, so it is safe even before `setup` was re-run);
+2. merges it into the local `refs/notes/factory`: a fast-forward when one side is behind, else a notes merge commit. When both sides have a different note on the same commit, the two note documents are combined as SPEC §7.2 asks of every writer: the union of their attestations, de-duplicated by `digest`, with the signatures of both sides on a shared entry, and the local `summary` (the remote's when the local note has none). If either note is not a valid note document, `sync` aborts the merge, leaves `refs/notes/factory` unchanged and exits `2` naming the commit;
+3. pushes `refs/notes/factory` to the remote, without force. If the remote moved meanwhile, it starts over (three attempts).
+
+It never deletes or rewinds `refs/notes/factory`, locally or on the remote, and is idempotent: a second run fetches, finds nothing to merge and nothing to push. `--no-push` stops after the merge: use it to read the remote's notes (for example on a fresh clone, before `git factory verify`), or in a repository where only a gate pushes notes (SPEC §7.3).
+
+It warns on stderr when the remote still has a fetch refspec into `refs/notes/factory`; run `git factory setup` to replace it.
+
+`--json` output: `{ "remote", "trackingRef", "fetched": bool, "combined": ["<sha>", …], "pushed": bool, "notes": "<sha>" | null, "unsafeRefspecs": ["…"] }`. `fetched` is `false` when the remote has no notes; `combined` lists the commits whose notes were combined; `notes` is `refs/notes/factory` afterwards.
+
+### Reading notes on a fresh clone
+
+`git factory verify` (like every verifier, SPEC §9) reads `refs/notes/factory` only. On a fresh clone, run `git factory sync --no-push` (or `git factory sync`) before verifying. When a commit has no note in `refs/notes/factory` but a fetched tracking ref has one, `verify` and `show` say so on stderr and name the `sync` command; the exit code and `--json` output are unchanged.
 
 ## `git factory digest`
 

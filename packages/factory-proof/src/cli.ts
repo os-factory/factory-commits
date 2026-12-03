@@ -10,6 +10,7 @@ import { FactoryError } from "./exec.js";
 import { type Attestation, readNoteRaw } from "./note.js";
 import { assertRepo, resolveCommit, resolveTree, revList } from "./repo.js";
 import { setup } from "./setup.js";
+import { sync, trackingRefs, unmergedNoteRefs } from "./sync.js";
 import { addTrailers, factoryTrailers, readCommitTrailers, TRAILER_NAMES, type TrailerInput } from "./trailers.js";
 import { type CommitResult, isFailing, verifyCommit } from "./verify.js";
 
@@ -25,6 +26,7 @@ commands:
   trailers   <message-file> [--work-unit <[source:]id>]... [--run <id>[;trace=<hex>]] [--policy <id[@v]>]
              [--agent <name[/v][;model=m]>] [--attestation <sha256:...>]
   setup      [--remote origin] [--undo] [--json]
+  sync       [<remote>] [--no-push] [--json]
   digest     <envelope-or-attestation-file|->
   --version`;
 
@@ -176,6 +178,7 @@ function cmdShow(cwd: string, args: string[]): number {
   for (const name of TRAILER_NAMES) for (const v of trailers[name] ?? []) lines.push(`${name}: ${v}`);
   const attestations = isRecord(note) && Array.isArray(note["attestations"]) ? note["attestations"] : [];
   if (raw === null) lines.push("no note in refs/notes/factory");
+  if (raw === null && values.json !== true) hintUnmerged(cwd, [commit]);
   for (const a of attestations) {
     const d = describeAttestation(a);
     if (!d) continue;
@@ -190,6 +193,31 @@ function cmdShow(cwd: string, args: string[]): number {
   }
   print(values.json === true, { commit, tree, trailers, note }, lines.join("\n"));
   return 0;
+}
+
+/**
+ * Notes fetched by the refspec `setup` configures land in refs/notes/remotes/<remote>/factory, not in
+ * refs/notes/factory, which is all a verifier reads (SPEC §9). Says so on stderr when a commit has no
+ * note but such a tracking ref has one, so a reader on a fresh clone knows to run `git factory sync`.
+ */
+function hintUnmerged(cwd: string, commits: readonly string[]): void {
+  const refs = trackingRefs(cwd);
+  if (refs.length === 0) return;
+  const found = new Set<string>();
+  let missing = 0;
+  for (const c of commits) {
+    if (readNoteRaw(cwd, c) !== null) continue;
+    const in_ = unmergedNoteRefs(cwd, c, refs);
+    if (in_.length === 0) continue;
+    missing++;
+    for (const r of in_) found.add(r);
+  }
+  if (missing === 0) return;
+  const remotes = [...found].map((r) => r.replace(/^refs\/notes\/remotes\/|\/factory$/g, ""));
+  process.stderr.write(
+    `git factory: ${missing} commit(s) have a note in ${[...found].join(", ")} that is not merged into refs/notes/factory; ` +
+      `run git factory sync ${remotes[0]} --no-push (or without --no-push to publish your notes too)\n`,
+  );
 }
 
 function parseLevel(v: string | undefined): Level | undefined {
@@ -225,6 +253,7 @@ function cmdVerify(cwd: string, args: string[]): number {
       ...r.problems.map((p) => `  ${p.code}: ${p.message}`)].join("\n"))
     .join("\n");
   print(values.json === true, { commits: results }, human || "no commits");
+  hintUnmerged(cwd, results.filter((r) => r.level === "none" || r.level === "L0").map((r) => r.commit));
   return failing ? 1 : 0;
 }
 
@@ -307,7 +336,43 @@ function cmdSetup(cwd: string, args: string[]): number {
     process.stderr.write(`git factory: no remote named ${result.remote}; fetch refspec not configured\n`);
   }
   const verb = values.undo === true ? "removed" : "configured";
-  print(values.json === true, result, result.changed ? `refs/notes/factory ${verb}` : "already up to date");
+  const lines = [result.changed ? `refs/notes/factory ${verb}` : "already up to date"];
+  if (result.migrated) {
+    lines.push(
+      `replaced the fetch refspec into refs/notes/factory, which let a fetch overwrite unpushed notes` +
+        (values.undo === true ? "" : `; ${result.remote}'s notes now land in refs/notes/remotes/${result.remote}/factory`),
+    );
+  }
+  if (result.fetchRefspec === true) lines.push(`run git factory sync ${result.remote} to merge ${result.remote}'s notes and push yours`);
+  print(values.json === true, result, lines.join("\n"));
+  return 0;
+}
+
+function cmdSync(cwd: string, args: string[]): number {
+  const { values, positionals } = parse(args, {
+    "no-push": { type: "boolean" },
+    json: { type: "boolean" },
+  });
+  if (positionals.length > 1) throw new FactoryError("usage: git factory sync [<remote>] [--no-push] [--json]");
+  assertRepo(cwd);
+  const result = sync(cwd, { remote: positionals[0] ?? "origin", push: values["no-push"] !== true });
+  for (const r of result.unsafeRefspecs) {
+    process.stderr.write(
+      `git factory: remote.${result.remote}.fetch still has ${r}, so a plain git fetch can overwrite unpushed notes; run git factory setup --remote ${result.remote}\n`,
+    );
+  }
+  const lines = [
+    result.fetched ? `fetched ${result.remote}'s notes into ${result.trackingRef}` : `${result.remote} has no refs/notes/factory`,
+    ...(result.combined.length ? [`combined the notes of ${result.combined.length} commit(s) present on both sides`] : []),
+    result.pushed
+      ? `pushed refs/notes/factory to ${result.remote}`
+      : !result.notes
+        ? "no notes on either side"
+        : values["no-push"] === true
+          ? `refs/notes/factory includes ${result.remote}'s notes; not pushed (--no-push)`
+          : `refs/notes/factory already matches ${result.remote}`,
+  ];
+  print(values.json === true, result, lines.join("\n"));
   return 0;
 }
 
@@ -359,6 +424,8 @@ export function main(argv: string[]): number {
       return cmdCarry(cwd, rest);
     case "setup":
       return cmdSetup(cwd, rest);
+    case "sync":
+      return cmdSync(cwd, rest);
     case "digest":
       return cmdDigest(cwd, rest);
     default:

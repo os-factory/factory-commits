@@ -251,11 +251,11 @@ describe("git factory setup", () => {
   it("is idempotent and undoable", () => {
     const d = repo();
     git(d, "remote", "add", "origin", "https://example.com/acme/app.git");
-    expect(cli(d, ["setup", "--json"]).json()).toEqual({ remote: "origin", fetchRefspec: true, rewriteRef: true, changed: true });
+    expect(cli(d, ["setup", "--json"]).json()).toEqual({ remote: "origin", fetchRefspec: true, rewriteRef: true, migrated: false, changed: true });
     expect((cli(d, ["setup", "--json"]).json() as { changed: boolean }).changed).toBe(false);
-    expect(git(d, "config", "--get-all", "remote.origin.fetch")).toContain("+refs/notes/factory:refs/notes/factory");
+    expect(git(d, "config", "--get-all", "remote.origin.fetch")).toContain("+refs/notes/factory:refs/notes/remotes/origin/factory");
     expect(git(d, "config", "--get-all", "notes.rewriteRef")).toBe("refs/notes/factory");
-    expect(cli(d, ["setup", "--undo", "--json"]).json()).toEqual({ remote: "origin", fetchRefspec: false, rewriteRef: false, changed: true });
+    expect(cli(d, ["setup", "--undo", "--json"]).json()).toEqual({ remote: "origin", fetchRefspec: false, rewriteRef: false, migrated: false, changed: true });
     expect(git(d, "config", "--get-all", "remote.origin.fetch")).not.toContain("notes");
   });
 });

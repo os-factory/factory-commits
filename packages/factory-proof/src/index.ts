@@ -30,5 +30,15 @@ export { carry } from "./carry.js";
 export type { CarryOptions, CarryResult } from "./carry.js";
 export { attest, addToNote } from "./attest.js";
 export type { AttestOptions, AttestResult } from "./attest.js";
-export { setup, NOTES_REFSPEC } from "./setup.js";
+export {
+  setup,
+  NOTES_REFSPEC,
+  LEGACY_NOTES_REFSPEC,
+  notesFetchRefspec,
+  notesTrackingRef,
+  fetchesIntoNotesRef,
+  unsafeNotesRefspecs,
+} from "./setup.js";
 export type { SetupResult } from "./setup.js";
+export { sync, combineNotes, trackingRefs, unmergedNoteRefs } from "./sync.js";
+export type { SyncOptions, SyncResult } from "./sync.js";

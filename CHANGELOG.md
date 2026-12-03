@@ -2,6 +2,7 @@
 
 ## v0.1 (draft, unreleased)
 
+- §7.1: fetch notes into a tracking ref (`+refs/notes/factory:refs/notes/remotes/origin/factory`) and merge them, combining two notes on one commit under the §7.2 rules. The forced `+refs/notes/factory:refs/notes/factory` refspec recommended before overwrote unpushed local notes on every fetch.
 - First public draft: commit trailers, `refs/notes/factory`, the `factory-run` predicate, DSSE envelopes and statement digest, ssh signatures, levels L0–L3, verification procedure.
 - Telemetry correlation profile and HTTP receiver profile.
 - Merge-gate extension (L3).

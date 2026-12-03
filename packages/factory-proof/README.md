@@ -29,11 +29,12 @@ Releases are described in [RELEASING.md](../../RELEASING.md) and listed in [CHAN
 ## Quick start
 
 ```sh
-git factory setup                                  # fetch refspec + notes.rewriteRef, once per clone
+git factory setup                                  # notes fetch refspec + notes.rewriteRef, once per clone
 git factory trailers .git/COMMIT_EDITMSG --work-unit github:416 --run 01JD4X7Q   # e.g. from a commit-msg hook
 git commit ...
 git factory attest --predicate run.json --write-note HEAD        # record a factory-run statement (L1)
 git factory attest --predicate run.json --sign-key ~/.ssh/id_ed25519 --signer dev@example.org --write-note HEAD   # L2
+git factory sync                                   # fetch, merge and push refs/notes/factory
 git factory verify --allowed-signers .factory/allowed_signers --json
 git factory verify origin/main~20..origin/main     # audit a range
 git factory carry <old-sha> HEAD --base origin/main   # after a conflict-free rebase: carried proof
@@ -48,7 +49,7 @@ git factory verify HEAD --accept-carried           # accept carried proofs (carr
 import { verifyCommit, attest, statementDigest, pae } from "@osfactory/factory-proof";
 ```
 
-Modules: `trailers` (SPEC §3 grammar, `git interpret-trailers`), `statement` (builder, verdict rule), `dsse` (PAE, envelope, statement digest), `note` (read, merge, de-duplicate, write), `ssh` (`ssh-keygen -Y sign|verify -n factory-commits`), `verify` (SPEC §9 and problem codes), `carried` (change id and carried-proof checks), `carry` (carried-proof writer), `setup`.
+Modules: `trailers` (SPEC §3 grammar, `git interpret-trailers`), `statement` (builder, verdict rule), `dsse` (PAE, envelope, statement digest), `note` (read, merge, de-duplicate, write), `ssh` (`ssh-keygen -Y sign|verify -n factory-commits`), `verify` (SPEC §9 and problem codes), `carried` (change id and carried-proof checks), `carry` (carried-proof writer), `setup`, `sync` (fetch, merge and push notes).
 
 ## Implementation choices
 
