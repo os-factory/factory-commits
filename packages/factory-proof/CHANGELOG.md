@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0](https://github.com/os-factory/factory-commits/compare/factory-proof-v0.3.0...factory-proof-v0.4.0) (2026-12-03)
+
+### Features
+
+* git factory sync, and setup fetches notes into a tracking ref ([#19](https://github.com/os-factory/factory-commits/issues/19)) ([635a83e](https://github.com/os-factory/factory-commits/commit/635a83e331daae72c1bd6e810f855b09e38b2887)), closes [#18](https://github.com/os-factory/factory-commits/issues/18)
+
 ## [0.3.0](https://github.com/os-factory/factory-commits/compare/factory-proof-v0.2.0...factory-proof-v0.3.0) (2026-12-02)
 
 ### Features
