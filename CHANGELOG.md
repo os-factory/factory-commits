@@ -2,6 +2,8 @@
 
 ## v0.1 (draft, unreleased)
 
+- §7.4: proof stores other than `refs/notes/factory`, such as a hosted service. A store returns the same note document (§7.2) for a commit; verifiers MAY read from it, combine its document with the note and check every attestation themselves. The notes ref stays the default that every verifier supports. Additive: existing proofs and verifiers are unaffected.
+- §11.1, design rule 3, §8: what a signature proves (the statement is unchanged and a holder of a trusted key signed it) and what it does not (that the stages ran, that a person approved it, that `environment.trust` is honest, when it was signed). New table of who can forge each kind of proof, and a paragraph on where enforcement happens. Touch-to-sign keys show a person was present, not that the run was honest. Informative.
 - §7.1: fetch notes into a tracking ref (`+refs/notes/factory:refs/notes/remotes/origin/factory`) and merge them, combining two notes on one commit under the §7.2 rules. The forced `+refs/notes/factory:refs/notes/factory` refspec recommended before overwrote unpushed local notes on every fetch.
 - First public draft: commit trailers, `refs/notes/factory`, the `factory-run` predicate, DSSE envelopes and statement digest, ssh signatures, levels L0–L3, verification procedure.
 - Telemetry correlation profile and HTTP receiver profile.
