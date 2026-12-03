@@ -143,7 +143,7 @@ It warns on stderr when the remote still has a fetch refspec into `refs/notes/fa
 
 ### Reading notes on a fresh clone
 
-`git factory verify` (like every verifier, SPEC §9) reads `refs/notes/factory` only. On a fresh clone, run `git factory sync --no-push` (or `git factory sync`) before verifying. When a commit has no note in `refs/notes/factory` but a fetched tracking ref has one, `verify` and `show` say so on stderr and name the `sync` command; the exit code and `--json` output are unchanged.
+`git factory verify` reads `refs/notes/factory` only (SPEC §9). It does not read other proof stores (SPEC §7.4). On a fresh clone, run `git factory sync --no-push` (or `git factory sync`) before verifying. When a commit has no note in `refs/notes/factory` but a fetched tracking ref has one, `verify` and `show` say so on stderr and name the `sync` command; the exit code and `--json` output are unchanged.
 
 ## `git factory digest`
 

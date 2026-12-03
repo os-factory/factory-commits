@@ -1,6 +1,6 @@
 # Factory Commits v0.1 (draft)
 
-Factory Commits records, in git, how a change was produced and verified. A repository that follows it can answer from `git` alone: *which commits on `main` landed without the required proof, and what verified each of the others?*
+Factory Commits records, in git, how a change was produced and verified. A repository that follows it, with its proofs in git notes, can answer from `git` alone: *which commits on `main` landed without the required proof, and what verified each of the others?*
 
 > **Draft.** Breaking changes are allowed until 1.0. URIs under `https://os-factory.dev/` are provisional and may change before 1.0.
 
@@ -17,15 +17,16 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be interpreted a
 | **Statement** | An [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md) whose predicate is a `factory-run` (§4). |
 | **Envelope** | A [DSSE](https://github.com/secure-systems-lab/dsse) envelope carrying a statement, signed or not. |
 | **Producer** | A tool that creates statements and writes them to git (a harness, a CI job, a script). |
-| **Verifier** | A tool that checks proofs (§7). |
+| **Verifier** | A tool that checks proofs (§9). |
+| **Proof store** | Where note documents are kept and looked up by commit: the notes ref `refs/notes/factory` (the default), or another store such as a hosted service (§7.4). |
 | **Gate** | The process that verifies the commit landing on the protected branch and is the only writer of notes there (§8). |
 
 ## 2. Design rules
 
 1. **The tree is the subject.** A statement names the git tree it verified. Squash, rebase and amend often keep the tree, so the proof survives them. The commit is bound by where the note is attached.
-2. **Proof attaches after the commit.** A statement about commit X cannot live inside X, because its content would change X's id. Proof lives in git notes.
-3. **A trailer is a claim; a signature is accountability.** Trailers are written by the author or agent and are untrusted on their own. A signature proves that a statement was not changed after signing and who vouches for it. It does not prove that the stages ran (§11.1).
-4. **Git holds the ledger, not the data.** Statements and summaries go in git. Logs, screenshots and traces stay elsewhere, referenced by digest.
+2. **Proof attaches after the commit.** A statement about commit X cannot live inside X, because its content would change X's id. Proof lives in git notes by default, or in another proof store (§7.4).
+3. **A trailer is a claim; a signature is accountability.** Trailers are written by the author or agent and are untrusted on their own. A signature proves that a statement was not changed after signing and which key signed it, so only holders of that key can forge it. It does not prove that the stages ran, nor that a person approved it (§11.1).
+4. **Git holds the ledger, not the data.** Statements and summaries go in git, or in a proof store that returns the same documents (§7.4). Logs, screenshots and traces stay elsewhere, referenced by digest.
 5. **Reuse before invent.** Only the `factory-run` predicate, the trailer names and the note layout are new.
 
 ## 3. Commit trailers (L0)
@@ -136,7 +137,7 @@ History is permanent and often public.
 - `workUnit.url`, `workUnit.title`, artifact `uri`s and `agent.model` MAY be omitted. Producers SHOULD make them opt-in for public repositories.
 - Cost and token counts are not part of the predicate. Producers MAY put them in the note `summary` (§7.2) as opt-in.
 
-## 7. Notes (L1)
+## 7. Notes and proof stores (L1)
 
 ### 7.1 Ref and placement
 
@@ -149,7 +150,7 @@ git config --add remote.origin.fetch '+refs/notes/factory:refs/notes/remotes/ori
 git config notes.rewriteRef refs/notes/factory   # keep notes across rebase / amend
 ```
 
-A fetch SHOULD NOT write the remote's notes straight into the local `refs/notes/factory`: a forced refspec such as `+refs/notes/factory:refs/notes/factory` replaces local notes that were not pushed yet. Fetch them into a tracking ref, as above, and merge it into `refs/notes/factory`. Where both sides hold a different note for the same commit, the merged note is the two documents combined under the rules of §7.2 (attestations de-duplicated by `digest`, signatures added, none dropped); a line-based merge such as `git notes merge -s cat_sort_uniq` does not produce valid JSON. Verifiers read `refs/notes/factory` only (§9), so a reader merges fetched notes before verifying. `git factory sync` does the fetch, the merge and the push.
+A fetch SHOULD NOT write the remote's notes straight into the local `refs/notes/factory`: a forced refspec such as `+refs/notes/factory:refs/notes/factory` replaces local notes that were not pushed yet. Fetch them into a tracking ref, as above, and merge it into `refs/notes/factory`. Where both sides hold a different note for the same commit, the merged note is the two documents combined under the rules of §7.2 (attestations de-duplicated by `digest`, signatures added, none dropped); a line-based merge such as `git notes merge -s cat_sort_uniq` does not produce valid JSON. Verifiers read the local `refs/notes/factory`, not tracking refs (§9), so a reader merges fetched notes before verifying. `git factory sync` does the fetch, the merge and the push.
 
 ### 7.2 Note document
 
@@ -174,18 +175,34 @@ A note is one UTF-8 JSON object. Schema: [`schemas/note.schema.json`](schemas/no
 
 ### 7.3 Single writer on shared branches
 
-Only the gate (§8) SHOULD push `refs/notes/factory` to a shared remote. Local producers write notes for their own commits. Proofs reach the gate through the pull request, CI artifacts or the gate re-running the stages.
+Only the gate (§8) SHOULD push `refs/notes/factory` to a shared remote. Local producers write notes for their own commits. Proofs reach the gate through the pull request, CI artifacts, a proof store (§7.4) or the gate re-running the stages.
+
+### 7.4 Other proof stores
+
+`refs/notes/factory` is the default proof store, and every verifier MUST support it. A team MAY keep its proofs in another proof store instead, or as well: for example a hosted service, so that proofs are not added to the repository's refs.
+
+A proof store other than the notes ref:
+
+- MUST return, given a repository and a commit id, the note document (§7.2) for that commit, or nothing. The document is the same JSON object a note would hold: the envelopes as written, unchanged.
+- MUST follow the §7.2 writer rules: append, de-duplicate by `digest`, add signatures, never drop an attestation it did not create.
+- is subject to §6 like the notes ref.
+
+v0.1 does not standardize the store's API, only what a lookup returns.
+
+A verifier MAY be configured with other proof stores. It then reads the note document for `C` from each of them and from `refs/notes/factory`, combines them under the §7.2 rules, and runs §9 on the result. It MUST check every attestation itself. A store's own verdict, level or summary is untrusted, like a note's `summary`: a store is a transport, not a signer. Who can forge a proof in a store is covered in §11.1.
+
+Proofs kept only outside git are lost if the store goes away. A `Factory-Attestation` trailer still pins the statement digest in the commit, so an envelope exported from the store, for example to `refs/notes/factory`, can be checked again later. A team that needs its history to be self-contained SHOULD export its proofs to the notes ref.
 
 ## 8. Levels
 
 | Level | Name | A commit is at this level when… |
 |---|---|---|
 | **L0** | Linked | It has a well-formed `Work-Unit` or `Factory-Run` trailer |
-| **L1** | Recorded | Its note holds a valid statement whose subject tree equals the commit's tree, with verdict `pass` |
+| **L1** | Recorded | Its note document (§7.2, §7.4) holds a valid statement whose subject tree equals the commit's tree, with verdict `pass` |
 | **L2** | Signed | L1, and that envelope has at least one signature valid for a trusted signer |
 | **L3** | Gated | L2, and a statement from a trusted gate binds the merged commit (see [extensions/merge-gate.md](extensions/merge-gate.md)) |
 
-L2 means a trusted signer vouches for the statement. For a `self-reported` statement it does not prove that the stages ran (§11.1).
+L2 means the statement was signed with a trusted key, so only a holder of that key could have written it. For a `self-reported` statement it does not prove that the stages ran (§11.1).
 
 Levels are reported per commit. A repository's level for a range is the lowest level of its commits. L1 does not require L0 (trailers are optional). Problems are reported alongside the level and do not change it; a verifier fails a commit that has problems or is below the required level.
 
@@ -194,7 +211,7 @@ Levels are reported per commit. A repository's level for a range is the lowest l
 Given a commit `C` with tree `T`:
 
 1. Parse trailers. A malformed factory trailer is a **problem**. Record whether `C` reaches L0.
-2. Read the note on `C` in `refs/notes/factory`. If there is none, stop at L0 (or "none").
+2. Read the note on `C` in `refs/notes/factory`, and from any other proof store the verifier is configured with, combining them under the §7.2 rules (§7.4). If there is none, stop at L0 (or "none").
 3. Validate the note against the schema. For each attestation:
    1. Recompute the statement digest from the envelope payload. It MUST equal `digest`.
    2. Decode the statement and validate it. `predicateType` MUST be recognized; other predicate types are reported and skipped.
@@ -218,14 +235,31 @@ This section is informative. It describes what v0.1 does not guarantee and the m
 
 ### 11.1 Self-reported proofs
 
-Most statements are produced on the developer's machine, where the coding agent usually runs as the developer, with no sandbox. Such an agent can read any key the developer can and run any producer, so it can write and sign a statement for stages that never ran, or change a result before it is signed. v0.1 does not prevent this.
+Most statements are produced on the developer's machine, where the coding agent usually runs as the developer, with no sandbox. Such an agent can read any key the developer can and run any producer. It can write and sign a statement for stages that never ran, or change a result before it is signed. v0.1 does not prevent this.
 
-A signature on a `self-reported` statement still proves two things: the statement was not changed after signing, and the signer vouches for it. The signer is accountable for the proof, as the author is for a signed commit and for the code their agent wrote.
+**What a signature proves.** A valid signature proves that the statement was not changed after signing, and that it was signed by a holder of a trusted key. Its value is in narrowing who can forge a proof:
+
+| Proof | Who can forge it |
+|---|---|
+| L1, unsigned | Anyone who can write the proof store. For `refs/notes/factory`: any process on a clone, or anyone allowed to push the notes ref. For another store (§7.4): its operator and anyone it accepts writes from |
+| L2, `self-reported` | Anyone who can use the signing key, which includes an agent running as the developer |
+| L2, from an independent signer | Only the independent runner, as long as its key is out of the agents' reach |
+
+**What a signature does not prove.**
+
+- That the stages ran, or ran on the tree they name. The signer signs the statement the producer gives it.
+- That a person read or approved the statement. A key the agent can use signs whatever the agent asks it to.
+- That the producer was honest about `environment.trust`. The field is inside the signed statement, so the signature only proves who wrote it.
+- When it was signed. `run.startedOn` and `run.finishedOn` are written by the producer, and v0.1 has no timestamping, transparency log or key revocation.
+
+A signature on a `self-reported` statement therefore establishes accountability, not evidence. The key's owner answers for the proof, as they do for a signed commit and for the code their agent wrote, whether or not they saw it being signed.
+
+**Where enforcement happens.** Nothing on the developer's machine enforces a proof. A pre-commit hook or a local check is a convenience: `git commit --no-verify` skips it, and an agent can edit or remove it. A proof is enforced only where the agent cannot reach, by a gate (§8) that verifies the commit before it lands on the protected branch and refuses it below the required level. How much a team trusts that gate's decision depends on which proofs it accepts: self-reported proofs, proofs re-checked by spot checks, or only proofs from an independent signer.
 
 Possible mitigations:
 
-- **Touch-to-sign key.** A hardware-backed ssh key that needs a physical touch for each signature (for example `ed25519-sk`). `ssh-keygen -Y sign` already supports these keys, so §5.3 is unchanged. An agent cannot touch the key.
-- **Spot checks.** A runner the agent does not control re-runs the required stages on a random sample of trees that have `self-reported` proofs and compares the verdicts. A mismatch is evidence of a false proof.
+- **Touch-to-sign key.** A hardware-backed ssh key that needs a physical touch for each signature (for example `ed25519-sk`). `ssh-keygen -Y sign` already supports these keys, so §5.3 is unchanged. An agent cannot sign without the developer, so each signature shows that a person was present. It does not show that the run was honest: the developer touches the key for whatever statement the producer prepared. Use a key dedicated to factory signing, so that a touch requested for this purpose cannot be mistaken for a commit signature or an ssh login.
+- **Spot checks.** A runner the agent does not control re-runs the required stages on a random sample of trees that have `self-reported` proofs and compares the verdicts. A mismatch is evidence of a false proof, and the signature tells you whose key made it.
 - **Independent runner.** A runner the agent does not control produces `independent` statements, signed with a key kept apart from developer keys. Because `environment.trust` is written by the producer, a verifier that requires `independent` must also check that the signer is one of the independent signers. A later version may standardize that check.
 
 ### 11.2 The merged tree may be untested
