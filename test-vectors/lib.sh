@@ -102,6 +102,19 @@ fc_note() {
     | git notes --ref=refs/notes/factory add -f -F - "$rev"
 }
 
+# fc_note_append <rev> <entry-json>...: appends entries to the note on <rev> (SPEC §7.2: existing
+# attestations are kept). Fails when <rev> has no note.
+fc_note_append() {
+  rev=$1; shift
+  _old=$(git notes --ref=refs/notes/factory show "$rev")
+  { printf '%s\n' "$_old" | jq -c '.attestations[]'; printf '%s\n' "$@"; } \
+    | jq -s --arg t "$FC_NOTE_TYPE" '{ type: $t, attestations: . }' \
+    | git notes --ref=refs/notes/factory add -f -F - "$rev"
+}
+
+# fc_note_count <rev>: the number of attestations in the note on <rev>.
+fc_note_count() { git notes --ref=refs/notes/factory show "$1" | jq '.attestations | length'; }
+
 # fc_raw_note <rev> <text>: writes arbitrary note content.
 fc_raw_note() { printf '%s\n' "$2" | git notes --ref=refs/notes/factory add -f -F - "$1"; }
 

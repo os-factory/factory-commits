@@ -1,1 +1,1 @@
-{ "HEAD": { "level": "L0", "problems": ["TREE_MISMATCH"] } }
+{ "HEAD": { "level": "L0", "problems": ["TREE_MISMATCH"], "exit": 1 } }

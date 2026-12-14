@@ -27,7 +27,7 @@ The runner calls, for each revision listed in a case's `expected.json`:
 { "commits": [ { "commit": "<sha>", "level": "none|L0|L1|L2|L3", "problems": [ { "code": "TREE_MISMATCH", "message": "…" } ] } ] }
 ```
 
-The runner compares `level`, the **set** of problem `code`s and `carriedFrom` of `commits[0]`. Messages, ordering and duplicate codes are not compared.
+The runner compares `level`, the **set** of problem `code`s and `carriedFrom` of `commits[0]`, and the exit status when the case gives one. Messages, ordering and duplicate codes are not compared.
 
 ## Rules the vectors pin down
 
@@ -35,6 +35,7 @@ Where SPEC v0.1 leaves a choice, the vectors expect:
 
 - Each attestation is checked in SPEC §9 order and contributes at most one problem: its first failure among base64 / digest / payload type and JSON / predicate type / statement schema / tree / commit / verdict.
 - L1 does not require L0. Problems do not lower the level.
+- `PREDICATE_UNKNOWN`, `SIGNATURE_UNVERIFIED`, `TREE_MISMATCH` and `COMMIT_MISMATCH` are informational (SPEC §8): they alone never make the verifier exit `1`.
 - Signatures are checked only on attestations that passed every check. A key absent from `allowed_signers` (or an unknown `scheme`) is `SIGNATURE_UNVERIFIED`; a listed key whose signature fails is `SIGNATURE_INVALID`.
 - DSSE `sig` holds the base64 of the armored `ssh-keygen -Y sign -n factory-commits` output over the PAE.
 
@@ -43,7 +44,7 @@ Where SPEC v0.1 leaves a choice, the vectors expect:
 Each `test-vectors/cases/<case>/` has:
 
 - `build.sh <out-dir>`: builds `<out-dir>/repo` deterministically (fixed names, emails and dates, so commit ids are stable), and `<out-dir>/allowed_signers` when the case is about signatures (keys are generated at build time).
-- `expected.json`: `{ "<label>": { "level": "…", "problems": ["CODE", …] } }`. A label is the revision, unless the entry has `"rev"`. Optional `"args"` are extra verifier arguments (only `--accept-carried`). Optional `"carriedFrom"` is the revision the verifier must report as `carriedFrom` (`"*"` for any commit, when the original was pruned); without it, `carriedFrom` must be absent.
+- `expected.json`: `{ "<label>": { "level": "…", "problems": ["CODE", …] } }`. A label is the revision, unless the entry has `"rev"`. Optional `"args"` are extra verifier arguments (only `--accept-carried`). Optional `"carriedFrom"` is the revision the verifier must report as `carriedFrom` (`"*"` for any commit, when the original was pruned); without it, `carriedFrom` must be absent. Optional `"exit"` is the exit status the verifier must return for that revision (`0` passes, `1` fails at the default minimum level, L1), for cases about informational problems.
 
 Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.sh`](../test-vectors/lib.sh). They never call an implementation, so the vectors test implementations rather than mirror one.
 
@@ -52,8 +53,8 @@ Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.
 | `no-proof` | HEAD | none |
 | `l0-trailers` | HEAD | L0 |
 | `l1-valid` | HEAD, `no-trailers` | L1 |
-| `tree-mismatch` | HEAD | L0, `TREE_MISMATCH` |
-| `commit-mismatch` | HEAD | L0, `COMMIT_MISMATCH` |
+| `tree-mismatch` | HEAD | L0, `TREE_MISMATCH`, exit 1 |
+| `commit-mismatch` | HEAD | L0, `COMMIT_MISMATCH`, exit 1 |
 | `digest-mismatch` | HEAD | L0, `DIGEST_MISMATCH` |
 | `verdict-mismatch` | HEAD | L0, `VERDICT_MISMATCH` |
 | `statement-invalid` | HEAD | L0, `STATEMENT_INVALID` |
@@ -63,6 +64,7 @@ Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.
 | `attestation-not-in-note` | HEAD, `in-note` | L1, `TRAILER_ATTESTATION_NOT_FOUND` / L1 |
 | `unknown-predicate` | HEAD | L1, `PREDICATE_UNKNOWN` |
 | `rewrite-keeps-tree` | `amended`, `squashed` | L1 (note carried by `notes.rewriteRef` and `git notes copy`) |
+| `rebase-rewrite-ref` | `original`, `rebased`, `copied` | L1 / L1, `TREE_MISMATCH`, exit 0 (re-verified after `notes.rewriteRef` copied the note) / L0, `TREE_MISMATCH`, exit 1 (not re-verified) |
 | `l2-signed` | HEAD | L2 |
 | `l2-tampered` | HEAD | L1, `SIGNATURE_INVALID` |
 | `signature-unverified` | HEAD | L1, `SIGNATURE_UNVERIFIED` |
@@ -73,6 +75,7 @@ Builders use only `sh`, `git`, `jq` and `ssh-keygen` through [`test-vectors/lib.
 | `carried-original-invalid` | `original`, `rebased+accept` | L0 / L0, `CARRY_ORIGINAL_INVALID` |
 | `carried-base-invalid` | `rebased+accept` | L0, `CARRY_BASE_INVALID` |
 | `carried-original-unavailable` | `gone+accept`, `recorded+accept` | L0, `CARRY_ORIGINAL_UNAVAILABLE` / L1 carried (the original recorded `change`) |
+| `carried-rebase-rewrite-ref` | `original`, `rebased`, `rebased+accept`, `reworded+accept` | L1 / L0, `TREE_MISMATCH`, `PREDICATE_UNKNOWN` / L1 carried, `TREE_MISMATCH`, exit 0 / L1 carried, `TREE_MISMATCH`, `COMMIT_MISMATCH`, exit 0 (a reword copied a `carried-run` naming the old commit) |
 
 ## Running the known implementations
 

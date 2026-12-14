@@ -167,6 +167,34 @@ describe("cli", () => {
     expect(cli(d, ["show", "HEAD"]).stdout).toMatch(`carried    from ${original}`);
   });
 
+  it("verify --accept-carried passes next to a factory-run that notes.rewriteRef copied (#21)", () => {
+    const d = repo("chore: base\n");
+    git(d, "config", "notes.rewriteRef", "refs/notes/factory");
+    commitFile(d, "f.txt", lines(20), "chore: lines\n");
+    git(d, "checkout", "-q", "-b", "topic");
+    const original = commitFile(d, "f.txt", lines(20, { 15: "X" }), "feat: x\n\nWork-Unit: github:575\n");
+    attest(d, { predicate: examplePredicate(), writeNote: "HEAD" });
+    git(d, "checkout", "-q", "main");
+    commitFile(d, "other.txt", "other\n", "chore: main moves\n");
+    git(d, "checkout", "-q", "topic");
+    sh(d, "git", ["rebase", "-q", "main"], undefined, { GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z" });
+    expect(level(d, "HEAD")).toEqual({ level: "L0", codes: ["TREE_MISMATCH"], carriedFrom: undefined });
+    expect(cli(d, ["carry", original, "HEAD", "--base", "main"]).status).toBe(0);
+    expect(level(d, "HEAD", true)).toEqual({ level: "L1", codes: ["TREE_MISMATCH"], carriedFrom: original });
+    expect(cli(d, ["verify", "HEAD", "--accept-carried"]).status).toBe(0);
+    expect(cli(d, ["verify", "HEAD"]).status).toBe(1);
+
+    // A reword keeps the tree; the copied carried-run names the old commit.
+    sh(d, "git", ["commit", "-q", "--amend", "-m", "feat: x, reworded\n\nWork-Unit: github:575\n"], undefined, {
+      GIT_COMMITTER_DATE: "2026-01-03T00:00:00Z",
+    });
+    expect(level(d, "HEAD", true).codes.sort()).toEqual(["COMMIT_MISMATCH", "TREE_MISMATCH"]);
+    expect(level(d, "HEAD", true).level).toBe("L0");
+    expect(cli(d, ["carry", original, "HEAD", "--base", "main"]).status).toBe(0);
+    expect(level(d, "HEAD", true)).toEqual({ level: "L1", codes: ["TREE_MISMATCH", "COMMIT_MISMATCH"], carriedFrom: original });
+    expect(cli(d, ["verify", "HEAD", "--accept-carried"]).status).toBe(0);
+  });
+
   it("carry needs --base", () => {
     const { d, original } = rebasedRepo();
     const res = cli(d, ["carry", original, "HEAD"]);

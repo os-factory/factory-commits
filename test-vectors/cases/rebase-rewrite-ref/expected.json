@@ -1,0 +1,5 @@
+{
+  "original": { "level": "L1", "problems": [], "exit": 0 },
+  "rebased": { "level": "L1", "problems": ["TREE_MISMATCH"], "exit": 0 },
+  "copied": { "level": "L0", "problems": ["TREE_MISMATCH"], "exit": 1 }
+}

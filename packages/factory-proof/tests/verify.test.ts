@@ -5,7 +5,7 @@ import type { ProblemCode } from "../src/constants.js";
 import { makeEnvelope, pae, statementDigest } from "../src/dsse.js";
 import type { Attestation } from "../src/note.js";
 import { sshSign } from "../src/ssh.js";
-import { verifyCommit } from "../src/verify.js";
+import { type CommitResult, isFailing, verifyCommit } from "../src/verify.js";
 import { commitFile, entry, examplePredicate, git, repo, sh, tempDir, writeEntries, writeRawNote } from "./helpers.js";
 
 function head(d: string): { commit: string; tree: string } {
@@ -15,6 +15,10 @@ function head(d: string): { commit: string; tree: string } {
 function codes(d: string, rev = "HEAD", allowedSigners?: string): { level: string; codes: ProblemCode[] } {
   const r = verifyCommit(d, git(d, "rev-parse", rev), { allowedSigners });
   return { level: r.level, codes: r.problems.map((p) => p.code).sort() };
+}
+
+function result(d: string, rev = "HEAD"): CommitResult {
+  return verifyCommit(d, git(d, "rev-parse", rev));
 }
 
 function keypair(dir: string, principal: string): { key: string; allowed: string } {
@@ -203,12 +207,35 @@ describe("history rewrites with notes.rewriteRef", () => {
     git(d, "checkout", "-q", "topic");
     git(d, "rebase", "-q", "main");
     expect(codes(d)).toEqual({ level: "L0", codes: ["TREE_MISMATCH"] });
+    expect(isFailing(result(d), "L1")).toBe(true);
+  });
+
+  it("a re-verify after the rebase reaches L1; the copied statement is reported, not failed (#21)", () => {
+    const d = setupRepo();
+    git(d, "checkout", "-q", "-b", "topic");
+    commitFile(d, "b.txt", "b\n", "feat: b\n\nWork-Unit: github:2\n");
+    const copied = entry({ tree: head(d).tree });
+    writeEntries(d, "HEAD", [copied]);
+    git(d, "checkout", "-q", "main");
+    commitFile(d, "c.txt", "c\n", "feat: c\n");
+    git(d, "checkout", "-q", "topic");
+    git(d, "rebase", "-q", "main");
+    // SPEC §7.2: the writer appends, keeping the copied statement.
+    writeEntries(d, "HEAD", [copied, entry({ tree: head(d).tree })]);
+    expect(codes(d)).toEqual({ level: "L1", codes: ["TREE_MISMATCH"] });
+    expect(isFailing(result(d), "L1")).toBe(false);
+    expect(isFailing(result(d), "L2")).toBe(true);
   });
 
   it("an amend that pins gitCommit is reported as COMMIT_MISMATCH", () => {
     const d = setupRepo();
-    writeEntries(d, "HEAD", [entry(head(d))]);
+    const pinned = entry(head(d));
+    writeEntries(d, "HEAD", [pinned]);
     git(d, "commit", "-q", "--amend", "-m", "feat: reworded\n\nWork-Unit: github:416");
     expect(codes(d)).toEqual({ level: "L0", codes: ["COMMIT_MISMATCH"] });
+    expect(isFailing(result(d), "L1")).toBe(true);
+    writeEntries(d, "HEAD", [pinned, entry(head(d))]);
+    expect(codes(d)).toEqual({ level: "L1", codes: ["COMMIT_MISMATCH"] });
+    expect(isFailing(result(d), "L1")).toBe(false);
   });
 });

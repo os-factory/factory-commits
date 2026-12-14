@@ -236,5 +236,7 @@ else
   sed 's/^/  /; s/\t/: /' "$tmp/problems"
 fi
 case $level in L1|L2|L3) ;; *) exit 1 ;; esac
-grep -Eqv '^(PREDICATE_UNKNOWN|SIGNATURE_UNVERIFIED)	' "$tmp/problems" && exit 1
+# Informational codes (SPEC §8): an unknown predicate, an unverified signature, and a statement
+# about another tree or commit (one a rewrite copied, SPEC §7.1) never fail on their own.
+grep -Eqv '^(PREDICATE_UNKNOWN|SIGNATURE_UNVERIFIED|TREE_MISMATCH|COMMIT_MISMATCH)	' "$tmp/problems" && exit 1
 exit 0

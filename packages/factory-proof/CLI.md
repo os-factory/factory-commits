@@ -74,8 +74,8 @@ The human output marks it too: `<sha> L1 (carried from <sha>)`.
 | `DIGEST_MISMATCH` | `attestations[].digest` isn't the SHA-256 of the payload |
 | `STATEMENT_INVALID` | The payload isn't a valid statement (bad base64 or JSON, schema failure) |
 | `PREDICATE_UNKNOWN` | Unrecognized predicate type (reported, skipped, not fatal on its own) |
-| `TREE_MISMATCH` | Statement `gitTree` ≠ commit tree |
-| `COMMIT_MISMATCH` | Statement `gitCommit` present and ≠ commit |
+| `TREE_MISMATCH` | Statement `gitTree` ≠ commit tree, for example copied by `notes.rewriteRef` onto a rebased commit (reported, skipped, not fatal on its own) |
+| `COMMIT_MISMATCH` | Statement `gitCommit` present and ≠ commit, for example copied onto an amended commit (reported, skipped, not fatal on its own) |
 | `VERDICT_MISMATCH` | Recorded verdict disagrees with the recomputed one |
 | `SIGNATURE_INVALID` | A signature fails verification against the allowed signers |
 | `SIGNATURE_UNVERIFIED` | A signature whose scheme can't be checked (reported, not fatal on its own) |
@@ -85,7 +85,7 @@ The human output marks it too: `<sha> L1 (carried from <sha>)`.
 | `CARRY_PATCH_MISMATCH` | `--accept-carried`: a change id differs from the recorded `patchId` |
 | `CARRY_ORIGINAL_UNAVAILABLE` | `--accept-carried`: the original commit or base is missing and the original records no `change` |
 
-`PREDICATE_UNKNOWN` and `SIGNATURE_UNVERIFIED` are informational: they don't make verify exit `1` on their own.
+`PREDICATE_UNKNOWN`, `SIGNATURE_UNVERIFIED`, `TREE_MISMATCH` and `COMMIT_MISMATCH` are informational (SPEC §8): they don't make verify exit `1` on their own. A statement reported as `TREE_MISMATCH` or `COMMIT_MISMATCH` never counts toward a level, so a commit with only such statements stays below L1.
 
 ## `git factory carry`
 

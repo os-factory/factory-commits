@@ -35,10 +35,17 @@ export const PROBLEM_CODES = [
 ] as const;
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
 
-/** Codes reported for information only: they never make verify fail on their own. */
+/**
+ * Codes reported for information only (SPEC §8): they never make verify fail on their own.
+ * TREE_MISMATCH and COMMIT_MISMATCH name a statement about another tree or commit, such as one
+ * `notes.rewriteRef` copied onto a rebased or amended commit (SPEC §7.1). It never counts toward
+ * L1 or L2, so a note holding only such statements stays below L1.
+ */
 export const INFORMATIONAL_CODES: ReadonlySet<ProblemCode> = new Set<ProblemCode>([
   "PREDICATE_UNKNOWN",
   "SIGNATURE_UNVERIFIED",
+  "TREE_MISMATCH",
+  "COMMIT_MISMATCH",
 ]);
 
 export interface Problem {

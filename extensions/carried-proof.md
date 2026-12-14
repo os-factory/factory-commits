@@ -74,7 +74,7 @@ With acceptance, for commit C with tree T, each `carried-run` entry is checked i
 
 1. Base64, statement digest, payload type and JSON, as in SPEC §9 step 3.
 2. The statement matches the `carried-run` statement schema (`STATEMENT_INVALID`).
-3. `subject[0].digest.gitTree` equals T (`TREE_MISMATCH`). If `gitCommit` is present, it equals C (`COMMIT_MISMATCH`).
+3. `subject[0].digest.gitTree` equals T (`TREE_MISMATCH`). If `gitCommit` is present, it equals C (`COMMIT_MISMATCH`). As in SPEC §9, these two are informational: a `carried-run` that `notes.rewriteRef` copied onto a later rewrite of C is reported and skipped.
 4. `original.attestation` is a valid `factory-run` entry: its digest equals the SHA-256 of its payload, the statement matches the `factory-run` statement schema, its recomputed verdict equals the recorded one and is `pass`, and its `gitCommit`, if present, equals `original.commit` (`CARRY_ORIGINAL_INVALID`).
 5. `base` is an ancestor of C (`CARRY_BASE_INVALID`).
 6. The change id of `base..C` equals `patchId` (`CARRY_PATCH_MISMATCH`).

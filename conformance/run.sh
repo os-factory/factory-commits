@@ -3,7 +3,8 @@
 # usage: conformance/run.sh <verifier-executable> [case...]
 # Builds each test vector into a temporary directory, runs
 #   <verifier> -C <repo> verify <rev> --json [--allowed-signers <file>] [<args>...]
-# and compares the level, the set of problem codes and carriedFrom with expected.json.
+# and compares the level, the set of problem codes and carriedFrom with expected.json, and the exit
+# status when expected.json gives one.
 set -eu
 
 if [ $# -lt 1 ]; then
@@ -41,6 +42,7 @@ for name in "$@"; do
     rev=$(jq -r --arg k "$key" '.[$k].rev // $k' "$dir/expected.json")
     args=$(jq -r --arg k "$key" '(.[$k].args // []) | join(" ")' "$dir/expected.json")
     carried=$(jq -r --arg k "$key" '.[$k].carriedFrom // ""' "$dir/expected.json")
+    want_exit=$(jq -r --arg k "$key" '.[$k].exit // ""' "$dir/expected.json")
     case $carried in
       "" | "*") ;;
       *) carried=$(git -C "$out/repo" rev-parse "$carried^{commit}") ;;
@@ -60,6 +62,9 @@ for name in "$@"; do
           carriedFrom: (if $c == "*" and .carriedFrom != null then "*" else .carriedFrom end) }' 2>/dev/null || true)
     if [ "$code" -gt 1 ] || [ -z "$got" ]; then
       printf '%-30s %-18s %-6s %s\n' "$name" "$key" FAIL "exit $code: $(head -n 1 "$out/stderr")"
+      fail=$((fail + 1))
+    elif [ -n "$want_exit" ] && [ "$code" != "$want_exit" ]; then
+      printf '%-30s %-18s %-6s %s\n' "$name" "$key" FAIL "want exit $want_exit got exit $code ($got)"
       fail=$((fail + 1))
     elif [ "$got" = "$want" ]; then
       printf '%-30s %-18s %-6s %s\n' "$name" "$key" pass "$(printf '%s' "$got" | jq -r '.level + " " + (.problems | join(",")) + (if .carriedFrom then " carried" else "" end)')"

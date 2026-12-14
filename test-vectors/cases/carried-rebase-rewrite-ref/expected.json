@@ -1,0 +1,6 @@
+{
+  "original": { "level": "L1", "problems": [], "exit": 0 },
+  "rebased": { "level": "L0", "problems": ["TREE_MISMATCH", "PREDICATE_UNKNOWN"], "exit": 1 },
+  "rebased+accept": { "rev": "rebased", "args": ["--accept-carried"], "level": "L1", "problems": ["TREE_MISMATCH"], "carriedFrom": "original", "exit": 0 },
+  "reworded+accept": { "rev": "reworded", "args": ["--accept-carried"], "level": "L1", "problems": ["TREE_MISMATCH", "COMMIT_MISMATCH"], "carriedFrom": "original", "exit": 0 }
+}

@@ -141,7 +141,7 @@ History is permanent and often public.
 
 ### 7.1 Ref and placement
 
-Proofs live in the notes ref **`refs/notes/factory`**. The note attached to a commit holds every envelope that applies to that commit. A note MUST be attached only to a commit whose tree equals the `gitTree` of each `factory-run` statement it contains. Merge statements written by a gate ([extensions/merge-gate.md](extensions/merge-gate.md)) and carried proofs ([extensions/carried-proof.md](extensions/carried-proof.md)) are other predicate types: verifiers that don't implement those extensions report them as `PREDICATE_UNKNOWN` and ignore them for L1 and L2.
+Proofs live in the notes ref **`refs/notes/factory`**. The note attached to a commit holds every envelope that applies to that commit. A producer MUST add a `factory-run` statement only to the note of a commit whose tree equals its `gitTree` (and whose id equals its `gitCommit`, when present). Merge statements written by a gate ([extensions/merge-gate.md](extensions/merge-gate.md)) and carried proofs ([extensions/carried-proof.md](extensions/carried-proof.md)) are other predicate types: verifiers that don't implement those extensions report them as `PREDICATE_UNKNOWN` and ignore them for L1 and L2.
 
 Producers SHOULD configure, once per clone:
 
@@ -149,6 +149,8 @@ Producers SHOULD configure, once per clone:
 git config --add remote.origin.fetch '+refs/notes/factory:refs/notes/remotes/origin/factory'
 git config notes.rewriteRef refs/notes/factory   # keep notes across rebase / amend
 ```
+
+With `notes.rewriteRef`, git copies a commit's note onto the commit that replaces it (amend, rebase). When the rewrite keeps the tree, the copied statements still apply, unless they name the old commit in `gitCommit`. When it changes the tree, as a rebase onto a base that moved does, the copied statements describe the old tree. The note keeps them (§7.2), and the producer re-verifies the new tree or carries the proof ([extensions/carried-proof.md](extensions/carried-proof.md)). Verifiers report a statement for another tree or commit (`TREE_MISMATCH`, `COMMIT_MISMATCH`) and skip it (§9): it never counts toward a level and does not fail the commit on its own.
 
 A fetch SHOULD NOT write the remote's notes straight into the local `refs/notes/factory`: a forced refspec such as `+refs/notes/factory:refs/notes/factory` replaces local notes that were not pushed yet. Fetch them into a tracking ref, as above, and merge it into `refs/notes/factory`. Where both sides hold a different note for the same commit, the merged note is the two documents combined under the rules of §7.2 (attestations de-duplicated by `digest`, signatures added, none dropped); a line-based merge such as `git notes merge -s cat_sort_uniq` does not produce valid JSON. Verifiers read the local `refs/notes/factory`, not tracking refs (§9), so a reader merges fetched notes before verifying. `git factory sync` does the fetch, the merge and the push.
 
@@ -204,7 +206,7 @@ Proofs kept only outside git are lost if the store goes away. A `Factory-Attesta
 
 L2 means the statement was signed with a trusted key, so only a holder of that key could have written it. For a `self-reported` statement it does not prove that the stages ran (§11.1).
 
-Levels are reported per commit. A repository's level for a range is the lowest level of its commits. L1 does not require L0 (trailers are optional). Problems are reported alongside the level and do not change it; a verifier fails a commit that has problems or is below the required level.
+Levels are reported per commit. A repository's level for a range is the lowest level of its commits. L1 does not require L0 (trailers are optional). Problems are reported alongside the level and do not change it; a verifier fails a commit that has problems or is below the required level. Some problems are **informational** and do not fail a commit on their own: `PREDICATE_UNKNOWN` (a predicate type the verifier does not implement), `SIGNATURE_UNVERIFIED` (§5.3), and `TREE_MISMATCH` and `COMMIT_MISMATCH` (a statement about another tree or commit, such as one `notes.rewriteRef` copied, §7.1). The attestations they are reported for never count toward L1 or L2, so a commit whose note holds only such attestations stays below L1.
 
 ## 9. Verification procedure
 
@@ -215,7 +217,7 @@ Given a commit `C` with tree `T`:
 3. Validate the note against the schema. For each attestation:
    1. Recompute the statement digest from the envelope payload. It MUST equal `digest`.
    2. Decode the statement and validate it. `predicateType` MUST be recognized; other predicate types are reported and skipped.
-   3. `subject[0].digest.gitTree` MUST equal `T`. If `gitCommit` is present, it MUST equal `C`.
+   3. `subject[0].digest.gitTree` MUST equal `T`. If `gitCommit` is present, it MUST equal `C`. Otherwise the statement is about another tree or commit: it is reported (informational, §8) and skipped.
    4. Recompute the verdict (§4.3).
 
    Each attestation reports at most one problem: the first failing check in this order (base64 decode, digest, payload type and JSON, predicate type, statement schema, tree, commit, verdict).
