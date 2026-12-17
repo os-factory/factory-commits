@@ -19,7 +19,7 @@ const USAGE = `usage: git factory [-C <path>] <command> [options]
 commands:
   attest     --predicate <file|-> [--tree <sha> | --rev <rev>] [--commit <sha>] [--repo-url <url>]
              [--sign-key <path> --signer <principal>] [--write-note <rev>] [--out <file>] [--json]
-  note add   <rev> --attestation <file|-> [--json]
+  note add   <rev> --attestation <file|->... [--json]
   show       [<rev>] [--json]
   verify     [<rev> | <A..B>] [--allowed-signers <file>] [--min-level L0|L1|L2|L3] [--accept-carried] [--json]
   carry      <original> <rebased> --base <rev> [--old-base <rev>] [--repo-url <url>] [--no-note] [--out <file>] [--json]
@@ -116,12 +116,15 @@ function cmdAttest(cwd: string, args: string[]): number {
 function cmdNote(cwd: string, args: string[]): number {
   const [sub, ...rest] = args;
   if (sub !== "add") throw new FactoryError(`unknown note subcommand: ${sub ?? ""}\n${USAGE}`);
-  const { values, positionals } = parse(rest, { attestation: { type: "string" }, json: { type: "boolean" } });
+  const { values, positionals } = parse(rest, { attestation: { type: "string", multiple: true }, json: { type: "boolean" } });
   const rev = positionals[0];
-  const file = str(values.attestation);
-  if (!rev || !file || positionals.length > 1) throw new FactoryError("usage: git factory note add <rev> --attestation <file|->");
+  const files = Array.isArray(values.attestation) ? values.attestation.filter((v): v is string => typeof v === "string") : [];
+  if (!rev || files.length === 0 || positionals.length > 1) {
+    throw new FactoryError("usage: git factory note add <rev> --attestation <file|-> [--attestation <file|->]...");
+  }
   assertRepo(cwd);
-  const result = addToNote(cwd, rev, asAttestation(readJson(cwd, file), file));
+  const attestations = files.map((file) => asAttestation(readJson(cwd, file), file));
+  const result = addToNote(cwd, rev, attestations);
   print(values.json === true, result, result.added ? `added to the note on ${result.commit}` : `already in the note on ${result.commit}`);
   return 0;
 }

@@ -133,7 +133,7 @@ export function carry(cwd: string, opts: CarryOptions): CarryResult {
   const attestation: Attestation = { predicateType: CARRIED_RUN_PREDICATE_TYPE, digest, envelope: makeEnvelope(bytes) };
 
   let noteWritten: string | null = null;
-  if (opts.writeNote !== false) noteWritten = addToNote(cwd, c2, attestation).commit;
+  if (opts.writeNote !== false) noteWritten = addToNote(cwd, c2, [attestation]).commit;
   return {
     digest,
     commit: c2,

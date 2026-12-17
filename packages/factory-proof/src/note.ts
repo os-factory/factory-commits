@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { NOTE_TYPE, NOTES_REF } from "./constants.js";
 import type { Envelope } from "./dsse.js";
-import { FactoryError, git, tryGit } from "./exec.js";
+import { FactoryError, git, run, tryGit } from "./exec.js";
 import { validateNote } from "./schema.js";
 
 export interface Attestation {
@@ -73,13 +76,83 @@ export function mergeAttestations(
   return { note, added };
 }
 
-export function writeNote(cwd: string, commit: string, note: NoteDocument): void {
-  git(cwd, ["notes", `--ref=${NOTES_REF}`, "add", "-f", "-F", "-", commit], `${JSON.stringify(note, null, 2)}\n`);
+/** Bounded retries when another writer moves refs/notes/factory between our read and our update. */
+const MAX_REF_ATTEMPTS = 20;
+
+function revParseRef(cwd: string, ref: string): string | null {
+  const r = tryGit(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", ref]);
+  return r.status === 0 ? r.stdout.toString("utf8").trim() : null;
 }
 
-/** Appends attestations to a commit's note. Returns the ones that were not already present. */
+/** Path of `commit` in the notes tree of `parent` (flat 40-hex, or an existing fanout path). */
+function noteTreePath(cwd: string, parent: string | null, commit: string): string {
+  if (parent) {
+    const r = tryGit(cwd, ["ls-tree", "-r", "--name-only", parent]);
+    if (r.status === 0) {
+      const hit = r.stdout
+        .toString("utf8")
+        .split("\n")
+        .find((p) => p === commit || p.endsWith(`/${commit}`));
+      if (hit) return hit;
+    }
+  }
+  return commit;
+}
+
+/**
+ * Builds a notes commit that sets the note on `commit` to `note`, on top of `parent` when there is
+ * one. The commit is not attached to any ref: the caller moves refs/notes/factory with a
+ * compare-and-swap so a concurrent writer's note is never overwritten.
+ */
+function buildNotesCommit(cwd: string, parent: string | null, commit: string, note: NoteDocument): string {
+  const dir = mkdtempSync(join(tmpdir(), "factory-notes-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
+  try {
+    const read = run("git", ["read-tree", parent ? `${parent}^{tree}` : "--empty"], { cwd, env });
+    if (read.status !== 0) throw new FactoryError(`git read-tree failed: ${read.stderr.trim() || `exit ${read.status}`}`);
+    const blob = git(cwd, ["hash-object", "-w", "--stdin"], `${JSON.stringify(note, null, 2)}\n`);
+    const path = noteTreePath(cwd, parent, commit);
+    const upd = run("git", ["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`], { cwd, env });
+    if (upd.status !== 0) throw new FactoryError(`git update-index failed: ${upd.stderr.trim() || `exit ${upd.status}`}`);
+    const tree = run("git", ["write-tree"], { cwd, env });
+    if (tree.status !== 0) throw new FactoryError(`git write-tree failed: ${tree.stderr.trim() || `exit ${tree.status}`}`);
+    const args = ["commit-tree", tree.stdout.toString("utf8").trim(), "-m", "factory: update note"];
+    if (parent) args.push("-p", parent);
+    return git(cwd, args);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Moves refs/notes/factory from `old` to `next` only when it still points at `old`. */
+function compareAndSwap(cwd: string, next: string, old: string | null, message: string): boolean {
+  return tryGit(cwd, ["update-ref", "-m", message, NOTES_REF, next, old ?? ""]).status === 0;
+}
+
+export function writeNote(cwd: string, commit: string, note: NoteDocument): void {
+  for (let attempt = 1; attempt <= MAX_REF_ATTEMPTS; attempt++) {
+    const old = revParseRef(cwd, NOTES_REF);
+    const next = buildNotesCommit(cwd, old, commit, note);
+    if (compareAndSwap(cwd, next, old, "factory: write note")) return;
+  }
+  throw new FactoryError(`cannot update ${NOTES_REF}: the ref could not be moved (gave up after ${MAX_REF_ATTEMPTS} attempts)`);
+}
+
+/**
+ * Appends attestations to a commit's note. Returns the ones that were not already present.
+ *
+ * The note is rebuilt from the ref value that was read and the ref is moved with
+ * `git update-ref <ref> <new> <old>`, which fails if another writer moved it meanwhile; on failure
+ * the note is read and merged again, a bounded number of times. Never reports success for a note
+ * that was not written.
+ */
 export function appendToNote(cwd: string, commit: string, attestations: readonly Attestation[]): Attestation[] {
-  const { note, added } = mergeAttestations(readNoteForWrite(cwd, commit), attestations);
-  if (added.length > 0) writeNote(cwd, commit, note);
-  return added;
+  for (let attempt = 1; attempt <= MAX_REF_ATTEMPTS; attempt++) {
+    const old = revParseRef(cwd, NOTES_REF);
+    const { note, added } = mergeAttestations(readNoteForWrite(cwd, commit), attestations);
+    if (added.length === 0) return [];
+    const next = buildNotesCommit(cwd, old, commit, note);
+    if (compareAndSwap(cwd, next, old, "factory: add note")) return added;
+  }
+  throw new FactoryError(`cannot update ${NOTES_REF} on ${commit}: the ref could not be moved (gave up after ${MAX_REF_ATTEMPTS} attempts)`);
 }

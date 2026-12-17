@@ -83,18 +83,12 @@ function remoteNotes(cwd: string, remote: string): string | null {
   return line ? (line.split("\t")[0] ?? null) : null;
 }
 
-/** Merges `tracking` into refs/notes/factory. Returns the commits whose notes were combined. */
-function mergeInto(cwd: string, tracking: string): string[] {
-  const local = revParse(cwd, NOTES_REF);
-  const theirs = revParse(cwd, tracking);
-  if (!theirs) return [];
-  if (!local) {
-    // Create only: the empty old value makes update-ref fail if the ref appeared meanwhile.
-    git(cwd, ["update-ref", "-m", `factory sync: from ${tracking}`, NOTES_REF, theirs, ""]);
-    return [];
-  }
-  if (isAncestor(cwd, theirs, local)) return [];
-  const m = tryGit(cwd, ["notes", `--ref=${NOTES_REF}`, "merge", "--quiet", "--strategy=manual", tracking]);
+/** Bounded retries when a concurrent writer moves refs/notes/factory during a sync merge. */
+const MAX_MERGE_ATTEMPTS = 20;
+
+/** Merges `tracking` into `target` (a notes ref). Returns the commits whose notes were combined. */
+function mergeRefs(cwd: string, target: string, tracking: string): string[] {
+  const m = tryGit(cwd, ["notes", `--ref=${target}`, "merge", "--quiet", "--strategy=manual", tracking]);
   if (m.status === 0) return [];
   const worktree = gitPath(cwd, "NOTES_MERGE_WORKTREE");
   if (!existsSync(gitPath(cwd, "NOTES_MERGE_PARTIAL")) || !existsSync(worktree)) {
@@ -103,7 +97,7 @@ function mergeInto(cwd: string, tracking: string): string[] {
   const combined: string[] = [];
   try {
     for (const object of readdirSync(worktree).sort()) {
-      const mine = noteIn(cwd, NOTES_REF, object);
+      const mine = noteIn(cwd, target, object);
       const other = noteIn(cwd, tracking, object);
       let text: string;
       if (mine !== null && other !== null) {
@@ -116,15 +110,49 @@ function mergeInto(cwd: string, tracking: string): string[] {
       writeFileSync(join(worktree, object), text);
       combined.push(object);
     }
-    git(cwd, ["notes", `--ref=${NOTES_REF}`, "merge", "--commit"]);
+    git(cwd, ["notes", `--ref=${target}`, "merge", "--commit"]);
   } catch (e) {
-    tryGit(cwd, ["notes", `--ref=${NOTES_REF}`, "merge", "--abort"]);
+    tryGit(cwd, ["notes", `--ref=${target}`, "merge", "--abort"]);
     if (e instanceof FactoryError) {
       throw new FactoryError(`${e.message}; refs/notes/factory is unchanged, the remote's notes are in ${tracking}`);
     }
     throw e;
   }
   return combined;
+}
+
+/**
+ * Merges `tracking` into refs/notes/factory. Returns the commits whose notes were combined.
+ *
+ * The merge runs on a temporary ref and refs/notes/factory is moved with a compare-and-swap, so a
+ * concurrent `note add` that moved the ref meanwhile is never overwritten: the merge is redone on
+ * top of the new value, a bounded number of times.
+ */
+function mergeInto(cwd: string, tracking: string): string[] {
+  const theirs = revParse(cwd, tracking);
+  if (!theirs) return [];
+  for (let attempt = 1; attempt <= MAX_MERGE_ATTEMPTS; attempt++) {
+    const local = revParse(cwd, NOTES_REF);
+    if (!local) {
+      // Create only: the empty old value makes update-ref fail if the ref appeared meanwhile.
+      const u = tryGit(cwd, ["update-ref", "-m", `factory sync: from ${tracking}`, NOTES_REF, theirs, ""]);
+      if (u.status === 0) return [];
+      continue;
+    }
+    if (isAncestor(cwd, theirs, local)) return [];
+    const tmp = `${NOTES_REF}-sync-${process.pid}-${attempt}`;
+    git(cwd, ["update-ref", tmp, local]);
+    try {
+      const combined = mergeRefs(cwd, tmp, tracking);
+      const merged = revParse(cwd, tmp);
+      if (!merged) return [];
+      const u = tryGit(cwd, ["update-ref", "-m", "factory sync: merge", NOTES_REF, merged, local]);
+      if (u.status === 0) return combined;
+    } finally {
+      tryGit(cwd, ["update-ref", "-d", tmp]);
+    }
+  }
+  throw new FactoryError(`cannot merge ${tracking} into ${NOTES_REF}: the ref could not be moved (gave up after ${MAX_MERGE_ATTEMPTS} attempts)`);
 }
 
 const REJECTED = /\[rejected\]|non-fast-forward|fetch first|stale info|cannot lock ref/i;

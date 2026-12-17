@@ -29,10 +29,12 @@ git factory attest --predicate <file|-> [--tree <tree-sha> | --rev <rev>] [--com
 ## `git factory note add`
 
 ```
-git factory note add <rev> --attestation <file|->    [--json]
+git factory note add <rev> --attestation <file|->...    [--json]
 ```
 
-Appends an existing attestation entry (as written by `attest --out` or `carry --out`) to the note on `<rev>`. It checks the digest and the tree match first, and every check of the carried-proof extension for a `carried-run` entry. `--json` output: `{ "commit": "…", "added": true|false }` (false when already present).
+Appends existing attestation entries (as written by `attest --out` or `carry --out`) to the note on `<rev>`. Repeat `--attestation` to add several entries in one update. It checks the digest and the tree match first, and every check of the carried-proof extension for a `carried-run` entry.
+
+The note is written atomically: the new notes commit is built from the ref value that was read and `refs/notes/factory` is moved with a compare-and-swap (`git update-ref <ref> <new> <old>`), retrying a bounded number of times if another writer moved it meanwhile. If the note cannot be written, the command exits non-zero and never reports `added: true`. `--json` output: `{ "commit": "…", "added": true|false }` (false when already present).
 
 ## `git factory show`
 
